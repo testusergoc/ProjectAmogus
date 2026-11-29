@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>AMOGUS: Cosmic Protocol — космический шутер</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Rubik:wght@400;600;800&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+<!-- ============ АМБИЕНТНЫЙ ФОН ============ -->
+<div class="bg-nebula"></div>
+<canvas id="stars"></canvas>
+
+<!-- ============ ГЛАВНОЕ МЕНЮ ============ -->
+<main id="menu" class="screen active">
+  <header class="hero">
+    <div class="logo-wrap">
+      <svg class="crew-icon" viewBox="0 0 120 140" aria-hidden="true">
+        <path d="M75 10c-28 0-47 20-47 48v10H22c-5 0-9 4-9 9v10c0 5 4 9 9 9h6v30c0 6 4 10 10 10h12c5 0 9-4 9-9v-17h12v17c0 5 4 9 9 9h12c6 0 10-4 10-10V78c14-6 22-20 22-36 0-18-15-32-40-32Z" fill="#ff4d6d"/>
+        <path d="M78 28c14 0 24 9 24 20 0 8-5 15-13 19H70c-3 0-5-2-5-5V33c0-3 2-5 5-5h8Z" fill="#7de3ff"/>
+      </svg>
+      <div class="logo-text">
+        <h1>AMOGUS</h1>
+        <p class="tagline">COSMIC&nbsp;PROTOCOL&nbsp;//&nbsp;v2.0.26</p>
+      </div>
+    </div>
+
+    <p class="pitch">
+      Космический корабль «Скриптон» атакован предателями. Пилот-амогус — последняя
+      надежда экипажа. Уклоняйся, стреляй, собирай модули и продержись как можно дольше.
+    </p>
+
+    <div class="menu-actions">
+      <button id="btn-play" class="btn btn-primary">▶ Играть</button>
+      <button id="btn-howto" class="btn btn-ghost">Как играть</button>
+      <a class="btn btn-ghost" href="#leaderboard">Рекорды</a>
+    </div>
+  </header>
+
+  <section class="panels">
+    <article class="panel" data-reveal>
+      <h2>🕹 Управление</h2>
+      <ul class="keys">
+        <li><kbd>W A S D</kbd> / <kbd>↑ ← ↓ →</kbd> — манёвры</li>
+        <li><kbd>Space</kbd> / ЛКМ — бластер</li>
+        <li><kbd>Shift</kbd> — форсаж (тратит щит)</li>
+        <li><kbd>P</kbd> — пауза</li>
+        <li><kbd>M</kbd> — звук вкл/выкл</li>
+      </ul>
+    </article>
+
+    <article class="panel" data-reveal>
+      <h2>🧩 Модули crewmate</h2>
+      <ul class="mods">
+        <li><span class="chip chip-red">Красный</span> — импостор-дроны: быстрые, агрессивные</li>
+        <li><span class="chip chip-cyan">Голубой</span> — дрон-разведчик: медленный танк</li>
+        <li><span class="chip chip-lime">Зелёный</span> — ремонтный: чинит щит</li>
+        <li><span class="chip chip-gold">Золотой</span> — ядро: ×2 очки на 10 сек</li>
+      </ul>
+    </article>
+
+    <article class="panel leaderboard-panel" id="leaderboard" data-reveal>
+      <h2>🏆 Таблица рекордов</h2>
+      <ol id="lb-list" class="lb-list"></ol>
+      <button id="btn-clear-lb" class="btn btn-mini">Очистить</button>
+    </article>
+  </section>
+
+  <footer class="foot">Сделано с ❤ на чистом HTML/CSS/JS · без зависимостей · работает офлайн</footer>
+</main>
+
+<!-- ============ ИГРА ============ -->
+<div id="game" class="screen">
+  <canvas id="canvas" width="960" height="600"></canvas>
+
+  <div class="hud">
+    <div class="hud-left">
+      <div class="hud-score" id="hud-score">0</div>
+      <div class="hud-mult" id="hud-mult">×1</div>
+    </div>
+    <div class="hud-center">
+      <div class="shieldbar"><div id="shield-fill"></div></div>
+      <div class="hud-wave">ВОЛНА <span id="hud-wave">1</span></div>
+    </div>
+    <div class="hud-right">
+      <button id="btn-sound" class="icon-btn" title="Звук (M)">🔊</button>
+      <button id="btn-pause" class="icon-btn" title="Пауза (P)">⏸</button>
+      <button id="btn-quit" class="icon-btn" title="В меню">✖</button>
+    </div>
+  </div>
+
+  <div id="overlay" class="overlay hidden">
+    <div class="overlay-card">
+      <h2 id="ov-title">Пауза</h2>
+      <p id="ov-text" class="ov-sub"></p>
+      <div id="ov-record" class="record-badge hidden">🎉 Новый рекорд!</div>
+      <input id="ov-name" maxlength="12" placeholder="Имя пилота" autocomplete="off" />
+      <div class="overlay-actions">
+        <button id="ov-main" class="btn btn-primary">Продолжить</button>
+        <button id="ov-alt" class="btn btn-ghost">В меню</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="game.js"></script>
+</body>
+</html>
