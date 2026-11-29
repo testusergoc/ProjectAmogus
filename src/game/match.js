@@ -1,0 +1,1260 @@
+/* ============================================================
+ *  VOID PROTOCOL — match.js
+ *  Ядро матча без DOM. Полностью детерминировано (seed + команды).
+ *
+ *  Матч воспроизводит один и тот же поток событий на клиенте и
+ *  на сервере (lockstep): клиент отправляет только intents
+ *  (ввод, действия), сервер применяет и рассылает снапшоты.
+ * ============================================================ */
+(function (root) {
+  'use strict';
+  const VP = (root.VP = root.VP || {});
+  const U = VP.util;
+  U; // (используется ниже в шаблонах)
+  const ship = VP.ship;
+  const B = VP.data.BALANCE;
+
+  const TAU = Math.PI * 2;
+  const TICK_RATE = 60;
+  const DT = 1 / TICK_RATE;
+  const ROUND_SECONDS = 10 * 60;
+  const MAX_PLAYERS = 10;
+
+  const STATE = {
+    INTRO: 'intro',
+    PLAY: 'play',
+    MEETING: 'meeting',
+    EJECT: 'eject',
+    END: 'end',
+  };
+
+  /* =========================================================
+   *  Сущности
+   * ========================================================= */
+  function makeBody(x, y) {
+    return {
+      x, y, vx: 0, vy: 0,
+      faceX: 0, faceY: 1,
+      walkPhase: 0,
+      moving: false,
+      corpseX: 0, corpseY: 0,
+      roomId: null,
+    };
+  }
+
+  function createPlayer(opts) {
+    const color = opts.color || VP.data.COLORS[0];
+    const p = {
+      id: opts.id,
+      name: opts.name || 'Игрок',
+      colorId: color.id,
+      hex: color.hex,
+      hexDark: color.dark,
+      hexLight: color.light,
+      bot: !!opts.bot,
+      local: !!opts.local,
+      hat: opts.hat || (VP.data.COLORS.findIndex((c) => c.id === color.id) % 4),
+      role: VP.data.ROLE.CREW,
+      isImpostor: false,
+      alive: true,
+      body: makeBody(ship.spawn.x + (opts.offset || 0), ship.spawn.y),
+      tasks: [],
+      killReadyAt: 0,
+      sabotageReadyAt: 0,
+      venting: false,
+      ventId: null,
+      ventFrom: null,
+      ventCooldownUntil: 0,
+      reportReadyAt: 0,
+      emergencyUses: B.emergencyButtonUses,
+      emergencyReadyAt: 0,
+      // Раскрытие (для UI и ИИ)
+      revealedAt: -999,
+      lastSeenAt: {},
+      // ИИ
+      ai: {
+        mode: 'idle', target: null, path: null, pathIndex: 0,
+        repathAt: 0, task: null, taskDoneAt: 0, killTarget: null,
+        nextThink: 0, sabotageAt: 0, reportAt: 0, defend: false,
+        voteTarget: null, ambientTimer: 0,
+      },
+      stats: { tasksDone: 0, kills: 0, reports: 0, votes: 0 },
+    };
+    return p;
+  }
+
+  function makeTask(point, index) {
+    return {
+      uid: point.id + '-' + index,
+      point: point.id,
+      room: point.room,
+      x: point.x,
+      y: point.y,
+      type: point.type,
+      name: point.name,
+      done: false,
+      progress: 0, // 0..1 для ботов и отображения
+    };
+  }
+
+  /* =========================================================
+   *  Match
+   * ========================================================= */
+  function createMatch(opts) {
+    opts = opts || {};
+    const seed = opts.seed == null ? (Math.random() * 4294967295) >>> 0 : opts.seed;
+    const match = {
+      seed,
+      round: opts.round || 1,
+      difficulty: opts.difficulty || 'normal',
+      state: STATE.INTRO,
+      stateTime: 0,
+      time: 0,
+      players: [],
+      localId: opts.localId || null,
+      events: [],          // для UI-рендера/звука: {type, ...}
+      log: [],             // история для экрана итогов
+      settings: {
+        impostors: opts.impostors || 1,
+        bots: opts.bots == null ? 7 : opts.bots,
+        playerName: opts.playerName || 'Игрок',
+      },
+      sabotage: { active: null, timer: 0, fixed: {}, pads: [false, false], o2: {} },
+      o2Codes: {},
+      meeting: null,
+      ejection: null,
+      result: null,
+      roundTimer: ROUND_SECONDS,
+      stats: { tasksDone: 0, tasksTotal: 0 },
+      nextPlayerId: 1,
+      rng: U.makeRng(seed),
+      corpseCount: 0,
+    };
+
+    setupPlayers(match, opts);
+    assignRoles(match);
+    assignTasks(match);
+    match.stats.tasksTotal = countTasksTotal(match);
+    // Стартовый разброс по кораблю.
+    for (const p of match.players) {
+      const room = match.rng.chance(0.5) ? ship.rooms[0] : match.rng.pick(ship.rooms);
+      const pt = ship.randomPointInRoom(room, match.rng, 11);
+      p.body.x = pt.x; p.body.y = pt.y;
+    }
+    if (match.localId) {
+      const me = getPlayer(match, match.localId);
+      if (me) {
+        const pt = ship.randomPointInRoom(ship.rooms[0], match.rng, 11);
+        me.body.x = pt.x; me.body.y = pt.y; // локальный игрок всегда в оранжерее
+      }
+    }
+    pushEvent(match, { type: 'matchStart' });
+    return match;
+  }
+
+  function setupPlayers(match, opts) {
+    const usedColors = [];
+    const usedNames = [];
+    const add = (o) => {
+      const color = VP.data.COLORS.find((c) => usedColors.indexOf(c.id) === -1);
+      usedColors.push(color.id);
+      const p = createPlayer({ id: 'p' + (match.nextPlayerId++), color, ...o });
+      match.players.push(p);
+      return p;
+    };
+    if (opts.localId) {
+      add({ id: opts.localId, name: opts.playerName || 'Игрок', local: true, bot: false });
+    }
+    const names = match.rng.shuffle(VP.data.BOT_NAMES.slice());
+    const botCount = Math.min(opts.bots == null ? 7 : opts.bots, MAX_PLAYERS - (opts.localId ? 1 : 0));
+    for (let i = 0; i < botCount; i++) {
+      let name = names[i % names.length];
+      while (usedNames.indexOf(name) !== -1) name += '·';
+      usedNames.push(name);
+      add({ name, bot: true });
+    }
+    if (!match.localId && match.players.length === 0) add({ name: 'Тест', bot: true });
+  }
+
+  function assignRoles(match) {
+    const n = match.players.length;
+    let impCount = match.settings.impostors;
+    if (n >= 7 && match.settings.impostors === 1) impCount = 1;
+    if (n >= 8) impCount = Math.max(1, Math.min(3, Math.round(n / 4)));
+    if (match.settings.impostors) impCount = Math.min(match.settings.impostors, Math.max(1, n - 3));
+    const pool = match.rng.shuffle(match.players.slice());
+    const impostors = pool.slice(0, impCount);
+    for (const p of match.players) {
+      p.isImpostor = impostors.indexOf(p) !== -1;
+      p.role = p.isImpostor ? VP.data.ROLE.IMPOSTOR : VP.data.ROLE.CREW;
+    }
+    // Саботажник не может быть единственным «боеспособным» — норм, роли уже выданы.
+    match.impostorIds = impostors.map((p) => p.id);
+  }
+
+  function assignTasks(match) {
+    const crew = match.players.filter((p) => !p.isImpostor);
+    // Каждому члену экипажа — по 6 уникальных в рамках его набора заданий.
+    for (const p of match.players) {
+      if (p.isImpostor) {
+        p.tasks = []; // фейковые задания добавляем в UI отдельно
+        continue;
+      }
+      const points = match.rng.shuffle(ship.taskPoints.slice()).slice(0, B.taskCount);
+      p.tasks = points.map((pt, i) => makeTask(pt, i));
+    }
+    // Синхронизация: каждое задание есть у одного-двух членов экипажа (командное).
+    match.stats.tasksTotal = countTasksTotal(match);
+  }
+
+  function countTasksTotal(match) {
+    let total = 0;
+    for (const p of match.players) total += p.tasks.length;
+    return total;
+  }
+
+  function countTasksDone(match) {
+    let done = 0;
+    for (const p of match.players) for (const t of p.tasks) if (t.done) done++;
+    return done;
+  }
+
+  function getPlayer(match, id) {
+    for (const p of match.players) if (p.id === id) return p;
+    return null;
+  }
+  const getLocal = (match) => (match.localId ? getPlayer(match, match.localId) : null);
+
+  function pushEvent(match, ev) {
+    match.events.push(ev);
+  }
+
+  /* =========================================================
+   *  Движение
+   * ========================================================= */
+  /** Перемещение с защитой от застревания в стенах (скольжение по осям). */
+  function tryMove(body, dx, dy, radius) {
+    let nx = body.x + dx, ny = body.y + dy;
+    if (ship.isFree(nx, ny, radius)) { body.x = nx; body.y = ny; return true; }
+    if (ship.isFree(body.x + dx, body.y, radius)) { body.x += dx; body.y += dy; return true; }
+    if (ship.isFree(body.x, body.y + dy, radius)) { body.x += dx; body.y += dy; return true; }
+    // Микроскольжение вдоль стен, чтобы не залипать на углах.
+    const sx = Math.sign(dx) * 0.5, sy = Math.sign(dy) * 0.5;
+    if (ship.isFree(body.x + sx, body.y, radius)) { body.x += sx; }
+    if (ship.isFree(body.x, body.y + sy, radius)) { body.y += sy; }
+    return false;
+  }
+
+  function movePlayer(match, p, input, dt) {
+    const body = p.body;
+    let mx = U.clamp(input.mx || 0, -1, 1);
+    let my = U.clamp(input.my || 0, -1, 1);
+    const len = Math.hypot(mx, my);
+    if (len > 1) { mx /= len; my /= len; }
+    const speed = p.isImpostor ? B.impostorSpeed : B.crewSpeed;
+    const canMove = p.alive && !p.venting && match.state === STATE.PLAY && !match.meeting;
+    if (canMove && (mx !== 0 || my !== 0)) {
+      const step = speed * dt;
+      tryMove(body, mx * step, my * step, B.playerRadius);
+      body.faceX = mx; body.faceY = my;
+      body.moving = true;
+      body.walkPhase += dt * 9;
+    } else {
+      body.moving = false;
+    }
+    if (input.faceX != null && (input.faceX || input.faceY)) {
+      body.faceX = input.faceX; body.faceY = input.faceY;
+    }
+  }
+
+  /* =========================================================
+   *  Тик
+   * ========================================================= */
+  function tick(match, dt, inputsByPlayer) {
+    dt = Math.min(dt, 0.05);
+    match._dt = dt;
+    match.time += dt;
+    match.stateTime += dt;
+    if (match.state !== STATE.END) match.roundTimer -= dt;
+    inputsByPlayer = inputsByPlayer || {};
+
+    switch (match.state) {
+      case STATE.INTRO: tickIntro(match, dt); break;
+      case STATE.PLAY: tickPlay(match, dt, inputsByPlayer); break;
+      case STATE.MEETING: tickMeeting(match, dt, inputsByPlayer); break;
+      case STATE.EJECT: tickEject(match, dt); break;
+      case STATE.END: tickEnd(match, dt); break;
+    }
+
+    // Сглаживание скорости/шага для всех живых.
+    for (const p of match.players) {
+      if (!p.body.moving && p.body.walkPhase) {
+        // walkPhase не обнуляем резко, чтобы ноги не дёргались
+      }
+    }
+    return match;
+  }
+
+  function tickIntro(match, dt) {
+    for (const p of match.players) {
+      const dx = ship.spawn.x - p.body.x;
+      const dy = ship.spawn.y - p.body.y;
+      const d = Math.hypot(dx, dy);
+      if (d > 4) {
+        const step = Math.min(d, 130 * dt);
+        tryMove(p.body, (dx / d) * step, (dy / d) * step, B.playerRadius);
+        p.body.moving = true;
+        p.body.walkPhase += dt * 8;
+      } else p.body.moving = false;
+    }
+    if (match.stateTime > 2.2) {
+      setState(match, STATE.PLAY);
+      pushEvent(match, { type: 'roundStart' });
+    }
+  }
+
+  function tickPlay(match, dt, inputsByPlayer) {
+    const impsAlive = aliveImpostors(match);
+    const crewAlive = aliveCrew(match);
+
+    for (const p of match.players) {
+      if (!p.alive) continue;
+      if (p.bot) {
+        botThink(match, p, dt);
+      } else {
+        const input = inputsByPlayer[p.id] || {};
+        movePlayer(match, p, input, dt);
+      }
+      p.body.roomId = (ship.roomAt(p.body.x, p.body.y) || {}).id || null;
+    }
+
+    // Саботаж: таймер.
+    tickSabotage(match, dt);
+
+    // Проверка победы.
+    if (match.state !== STATE.PLAY) return;
+    if (match.sabotage.active === 'reactor' && match.sabotage.timer <= 0) return endGame(match, 'impostor', 'reactor');
+    if (match.sabotage.active === 'o2' && match.sabotage.timer <= 0) return endGame(match, 'impostor', 'o2');
+    if (impsAlive === 0) return endGame(match, 'crew', 'kills');
+    if (crewAlive === 0) return endGame(match, 'impostor', 'wiped');
+    if (impsAlive >= crewAlive && crewAlive > 0 && match.players.filter((p) => p.alive).length > 3) {
+      return endGame(match, 'impostor', 'majority');
+    }
+    if (match.roundTimer <= 0) return endGame(match, 'crew', 'time');
+    const total = countTasksTotal(match);
+    if (total > 0 && countTasksDone(match) >= total) return endGame(match, 'crew', 'tasks');
+  }
+
+  function aliveImpostors(match) {
+    return match.players.filter((p) => p.alive && p.isImpostor).length;
+  }
+  function aliveCrew(match) {
+    return match.players.filter((p) => p.alive && !p.isImpostor).length;
+  }
+
+  function setState(match, state) {
+    match.state = state;
+    match.stateTime = 0;
+    pushEvent(match, { type: 'state', state });
+  }
+
+  function endGame(match, winner, reason) {
+    if (match.state === STATE.END) return;
+    match.result = { winner, reason, at: match.time };
+    setState(match, STATE.END);
+    pushEvent(match, { type: 'gameOver', winner, reason });
+    // Раскрываем всех.
+    for (const p of match.players) p.revealedAt = match.time;
+  }
+
+  /* =========================================================
+   *  Убийства, отчёты, вентиляция
+   * ========================================================= */
+  function tryKill(match, killer) {
+    if (!killer.alive || !killer.isImpostor) return false;
+    if (match.state !== STATE.PLAY || match.meeting) return false;
+    if (match.time < killer.killReadyAt) return false;
+    if (killer.venting) return false;
+    let best = null, bestD = Infinity;
+    for (const p of match.players) {
+      if (p === killer || !p.alive || p.isImpostor) continue;
+      const d = Math.hypot(p.body.x - killer.body.x, p.body.y - killer.body.y);
+      if (d < B.killDistance && d < bestD) { best = p; bestD = d; }
+    }
+    if (!best) return false;
+    best.alive = false;
+    best.body.moving = false;
+    best.corpseX = best.body.x;
+    best.corpseY = best.body.y;
+    best.killedAt = match.time;
+    best.killedBy = killer.id;
+    best.reported = false;
+    match.corpseCount++;
+    killer.killReadyAt = match.time + B.killCooldown;
+    killer.stats.kills++;
+    pushEvent(match, { type: 'kill', killerId: killer.id, victimId: best.id, x: best.corpseX, y: best.corpseY });
+    // Победа по «зачистке» проверяется в tickPlay.
+    return true;
+  }
+
+  function nearestCorpse(match, p) {
+    let best = null, bestD = Infinity;
+    for (const q of match.players) {
+      if (q.alive || q.reported) continue;
+      const d = Math.hypot(q.corpseX - p.body.x, q.corpseY - p.body.y);
+      if (d < B.reportDistance && d < bestD) { best = q; bestD = d; }
+    }
+    return best;
+  }
+
+  function tryReport(match, p) {
+    if (!p.alive || match.state !== STATE.PLAY) return false;
+    const c = nearestCorpse(match, p);
+    if (!c) return false;
+    if (match.time < p.reportReadyAt) return false;
+    c.reported = true;
+    p.stats.reports++;
+    pushEvent(match, { type: 'report', byId: p.id, victimId: c.id });
+    startMeeting(match, { kind: 'report', starterId: p.id, victimId: c.id });
+    return true;
+  }
+
+  function /** Можно ли войти в вентиляцию **/
+  canVent(match, p) {
+    if (!p.alive || !p.isImpostor || match.state !== STATE.PLAY) return null;
+    if (match.time < p.ventCooldownUntil) return null;
+    for (const v of ship.vents) {
+      if (Math.hypot(v.x - p.body.x, v.y - p.body.y) < 50) return v;
+    }
+    return null;
+  }
+
+  function enterVent(match, p, vent) {
+    if (!p.isImpostor || !vent || p.venting) return false;
+    p.venting = true;
+    p.ventId = vent.id;
+    p.ventFrom = { x: p.body.x, y: p.body.y };
+    pushEvent(match, { type: 'vent', playerId: p.id, ventId: vent.id, enter: true });
+    return true;
+  }
+
+  function exitVent(match, p, targetVent) {
+    if (!p.venting) return false;
+    const v = targetVent || ship.vents.find((x) => x.id === p.ventId);
+    if (!v) return false;
+    const free = ship.nearestFree(v.x, v.y + 46, B.playerRadius);
+    p.body.x = free.x; p.body.y = free.y;
+    p.venting = false;
+    p.ventId = null;
+    p.ventCooldownUntil = match.time + B.ventKillLockTime;
+    pushEvent(match, { type: 'vent', playerId: p.id, ventId: v.id, enter: false });
+    return true;
+  }
+
+  /** Перемещение по вентам (импостер). */
+  function ventTravel(match, p, dir) {
+    if (!p.venting) return false;
+    const list = ship.vents;
+    let i = list.findIndex((v) => v.id === p.ventId);
+    if (i < 0) return false;
+    i = (i + dir + list.length) % list.length;
+    p.ventId = list[i].id;
+    pushEvent(match, { type: 'ventMove', playerId: p.id, ventId: p.ventId });
+    return true;
+  }
+
+  /* =========================================================
+   *  Саботаж
+   * ========================================================= */
+  function trySabotage(match, p, kind) {
+    if (!p.alive || !p.isImpostor) return false;
+    if (match.state !== STATE.PLAY) return false;
+    if (match.time < p.sabotageReadyAt) return false;
+    if (match.sabotage.active) return false;
+    const def = VP.data.SABOTAGES.find((s) => s.id === kind);
+    if (!def) return false;
+    match.sabotage.active = kind;
+    match.sabotage.timer = def.time;
+    match.sabotage.fixed = {};
+    match.sabotage.pads = [false, false];
+    match.o2Codes = {};
+    if (kind === 'o2') {
+      match.o2Codes = { 'o2-a': code(4), 'o2-b': code(4) };
+      match.sabotage.fixed = { 'o2-a': false, 'o2-b': false };
+    }
+    if (kind === 'lights') match.sabotage.fixed = { lights: false };
+    p.sabotageReadyAt = match.time + B.sabotageCooldown;
+    pushEvent(match, { type: 'sabotage', kind, byId: p.id });
+    return true;
+  }
+
+  function code(n) {
+    let s = '';
+    for (let i = 0; i < n; i++) s += String(Math.floor(Math.random() * 10));
+    return s;
+  }
+
+  function isLightsOut(match) { return match.sabotage.active === 'lights' && !match.sabotage.fixed.lights; }
+
+  function tickSabotage(match, dt) {
+    const s = match.sabotage;
+    if (!s.active) return;
+    s.timer -= dt;
+    if (s.active === 'lights' && s.fixed.lights) { clearSabotage(match); return; }
+    // Предохранитель: слишком долгий сбой света перезапускает системы.
+    if (s.active === 'lights' && s.timer < -25) { clearSabotage(match); return; }
+    if (s.active === 'o2') {
+      if (s.fixed['o2-a'] && s.fixed['o2-b']) { clearSabotage(match); return; }
+    }
+  }
+
+  function clearSabotage(match) {
+    if (!match.sabotage.active) return;
+    const kind = match.sabotage.active;
+    match.sabotage.active = null;
+    match.sabotage.timer = 0;
+    pushEvent(match, { type: 'sabotageFixed', kind });
+  }
+
+  /** Удержание реакторной панели: p держит панель index. */
+  function setReactorPad(match, p, index, holding) {
+    if (match.sabotage.active !== 'reactor' || !p.alive) return;
+    const pad = ship.reactorPads[index];
+    const near = Math.hypot(pad.x - p.body.x, pad.y - p.body.y) < 60;
+    match.sabotage.pads[index] = !!(holding && near);
+    if (match.sabotage.pads[0] && match.sabotage.pads[1]) {
+      clearSabotage(match);
+    }
+  }
+
+  function enterO2(match, p, pointId) {
+    if (match.sabotage.active !== 'o2') return false;
+    const pt = ship.sabotagePoints.o2.find((q) => q.id === pointId);
+    if (!pt) return false;
+    if (Math.hypot(pt.x - p.body.x, pt.y - p.body.y) > 64) return false;
+    // Мини-игру отдаём клиенту; сервер/детерминизм — по событию solveO2.
+    pushEvent(match, { type: 'o2Open', playerId: p.id, pointId, code: match.o2Codes[pointId] });
+    return true;
+  }
+
+  function solveO2(match, p, pointId, codeState) {
+    if (match.sabotage.active !== 'o2') return false;
+    if (String(codeState) !== String(match.o2Codes[pointId])) return false;
+    match.sabotage.fixed[pointId] = true;
+    pushEvent(match, { type: 'o2Fixed', playerId: p.id, pointId });
+    if (match.sabotage.fixed['o2-a'] && match.sabotage.fixed['o2-b']) clearSabotage(match);
+    return true;
+  }
+
+  function fixLights(match, p) {
+    if (match.sabotage.active !== 'lights') return false;
+    match.sabotage.fixed.lights = true;
+    pushEvent(match, { type: 'lightsFixed', playerId: p.id });
+    clearSabotage(match);
+    return true;
+  }
+
+  /* =========================================================
+   *  Собрания и голосование
+   * ========================================================= */
+  function startMeeting(match, info) {
+    if (match.state === STATE.MEETING) return;
+    // Все венты закрываются, саботаж сбрасывается при собрании кроме критического.
+    for (const p of match.players) {
+      if (p.venting) exitVent(match, p);
+    }
+    if (match.sabotage.active === 'lights') clearSabotage(match);
+    const votes = {};
+    if (info.kind === 'report' && info.victimId) {
+      const victim = getPlayer(match, info.victimId);
+      if (victim) {
+        // Все, кто видел труп, запоминают, кто был рядом.
+        for (const p of match.players) {
+          if (!p.alive || p === victim) continue;
+          let near = null, nearD = 130;
+          for (const q of match.players) {
+            if (q === p || q === victim || !q.alive) continue;
+            const d = Math.hypot(q.body.x - victim.corpseX, q.body.y - victim.corpseY);
+            if (d < nearD) { nearD = d; near = q; }
+          }
+          if (near && p.bot && !p.isImpostor) p.ai.suspectId = near.id;
+        }
+      }
+    }
+    match.meeting = {
+      kind: info.kind || 'emergency',
+      starterId: info.starterId || null,
+      victimId: info.victimId || null,
+      phase: 'discuss',
+      timeLeft: B.discussTime,
+      votes,
+      votedCount: 0,
+      discussLeft: B.discussTime,
+      chat: [],
+    };
+    // Автоматические показания ботов.
+    generateBotChat(match);
+    setState(match, STATE.MEETING);
+    pushEvent(match, { type: 'meetingStart', kind: match.meeting.kind, starterId: match.meeting.starterId, victimId: match.meeting.victimId });
+  }
+
+  function tickMeeting(match, dt, inputsByPlayer) {
+    const m = match.meeting;
+    if (!m) return;
+    if (m.phase === 'discuss') {
+      m.discussLeft -= dt;
+      // Боты голосуют, когда время обсуждения вышло.
+      if (m.discussLeft <= 0) {
+        m.phase = 'vote';
+        m.timeLeft = B.meetingTime;
+        botVotes(match);
+        pushEvent(match, { type: 'votingStart' });
+      }
+    } else if (m.phase === 'vote') {
+      m.timeLeft -= dt;
+      // Автовот «пропуск» тем, кто не успел.
+      if (m.timeLeft <= 0) resolveVotes(match);
+    }
+  }
+
+  function castVote(match, voterId, targetId) {
+    const m = match.meeting;
+    if (!m || m.phase !== 'vote') return false;
+    const voter = getPlayer(match, voterId);
+    if (!voter || !voter.alive && !match.meeting.allowDead) return false;
+    if (voter.deadVoted) return false;
+    m.votes[voterId] = targetId || 'skip';
+    voter.deadVoted = true;
+    voter.stats.votes = (voter.stats.votes || 0) + 1;
+    if (voter.alive) m.votedCount++;
+    pushEvent(match, { type: 'vote', voterId, targetId: targetId || 'skip' });
+    return true;
+  }
+
+  function useEmergency(match, p) {
+    if (match.state !== STATE.PLAY) return false;
+    if (!p.alive || p.emergencyUses <= 0) return false;
+    if (match.time < p.emergencyReadyAt) return false;
+    const btn = ship.sabotagePoints.emergency;
+    if (Math.hypot(btn.x - p.body.x, btn.y - p.body.y) > 80) return false;
+    p.emergencyUses--;
+    p.emergencyReadyAt = match.time + B.emergencyCooldown;
+    pushEvent(match, { type: 'emergency', playerId: p.id });
+    startMeeting(match, { kind: 'emergency', starterId: p.id });
+    return true;
+  }
+
+  function resolveVotes(match) {
+    const m = match.meeting;
+    if (!m) return;
+    const tally = {};
+    let skip = 0;
+    for (const pid in m.votes) {
+      const t = m.votes[pid];
+      if (t === 'skip') skip++;
+      else tally[t] = (tally[t] || 0) + 1;
+    }
+    let max = 0, winners = [];
+    for (const pid in tally) {
+      if (tally[pid] > max) { max = tally[pid]; winners = [pid]; }
+      else if (tally[pid] === max) winners.push(pid);
+    }
+    const ejected = (winners.length === 1 && max > skip) ? winners[0] : null;
+    m.result = { tally, skip, ejected, max };
+    m.phase = 'done';
+    pushEvent(match, { type: 'voteResult', ...m.result });
+    // Переход в анимацию выброса.
+    match.ejection = { playerId: ejected, timer: 4.2, wasImpostor: ejected ? getPlayer(match, ejected).isImpostor : false };
+    if (ejected) {
+      const p = getPlayer(match, ejected);
+      p.alive = false;
+      p.ejected = true;
+      p.body.moving = false;
+      match.log.push({ type: 'eject', name: p.name, isImpostor: p.isImpostor, at: match.time });
+    } else {
+      match.log.push({ type: 'noEject', at: match.time });
+    }
+    setState(match, STATE.EJECT);
+  }
+
+  function tickEject(match, dt) {
+    if (!match.ejection) { afterMeeting(match); return; }
+    match.ejection.timer -= dt;
+    if (match.ejection.timer <= 0) {
+      match.ejection = null;
+      afterMeeting(match);
+    }
+  }
+
+  function afterMeeting(match) {
+    match.meeting = null;
+    // Проверка конца игры.
+    const imps = aliveImpostors(match);
+    const crew = aliveCrew(match);
+    if (imps === 0) return endGame(match, 'crew', 'ejected');
+    if (crew === 0) return endGame(match, 'impostor', 'wiped');
+    if (imps >= crew) return endGame(match, 'impostor', 'majority');
+    // Возврат к игре, всех ставим на Spawn-точку оранжереи по кругу.
+    for (const p of match.players) {
+      if (!p.alive) continue;
+      const a = (match.players.indexOf(p) / match.players.length) * TAU;
+      const pt = ship.nearestFree(ship.spawn.x + Math.cos(a) * 40, ship.spawn.y + Math.sin(a) * 26, B.playerRadius);
+      p.body.x = pt.x; p.body.y = pt.y;
+      p.killReadyAt = Math.max(p.killReadyAt, match.time + B.killCooldownAfterMeeting);
+      p.venting = false;
+      p.deadVoted = false;
+      p.reportReadyAt = match.time + 1;
+    }
+    match.sabotage.active = null;
+    match.sabotage.timer = 0;
+    setState(match, STATE.PLAY);
+    match.stateTime = 0; // не считаем время раунда
+    pushEvent(match, { type: 'meetingEnd' });
+  }
+
+  function tickEnd(match, dt) {
+    // Ничего: экран итогов рисует UI.
+  }
+
+  /* =========================================================
+   *  Действия игрока (единая точка входа)
+   * ========================================================= */
+  function action(match, playerId, act) {
+    const p = getPlayer(match, playerId);
+    if (!p) return { ok: false };
+    switch (act.type) {
+      case 'kill': return { ok: tryKill(match, p) };
+      case 'report': return { ok: tryReport(match, p) };
+      case 'ventEnter': {
+        const v = canVent(match, p);
+        return { ok: v ? enterVent(match, p, v) : false };
+      }
+      case 'ventExit': return { ok: p.venting ? exitVent(match, p) : false };
+      case 'ventNext': return { ok: ventTravel(match, p, 1) };
+      case 'ventPrev': return { ok: ventTravel(match, p, -1) };
+      case 'sabotage': return { ok: trySabotage(match, p, act.kind) };
+      case 'fixLights': return { ok: fixLights(match, p) };
+      case 'o2Open': return { ok: enterO2(match, p, act.pointId) };
+      case 'o2Solve': return { ok: solveO2(match, p, act.pointId, act.code) };
+      case 'reactorPad': setReactorPad(match, p, act.index, act.holding); return { ok: true };
+      case 'emergency': return { ok: useEmergency(match, p) };
+      case 'vote': return { ok: castVote(match, playerId, act.targetId) };
+      case 'taskComplete': return { ok: completeTask(match, p, act.uid) };
+      case 'taskProgress': return { ok: setTaskProgress(match, p, act.uid, act.progress) };
+      default: return { ok: false };
+    }
+  }
+
+  function completeTask(match, p, uid) {
+    const t = (p.tasks || []).find((x) => x.uid === uid);
+    if (!t || t.done) return false;
+    t.done = true;
+    t.progress = 1;
+    p.stats.tasksDone++;
+    pushEvent(match, { type: 'taskDone', playerId: p.id, uid, room: t.room });
+    const total = countTasksTotal(match);
+    if (countTasksDone(match) >= total) endGame(match, 'crew', 'tasks');
+    return true;
+  }
+
+  function setTaskProgress(match, p, uid, progress) {
+    const t = (p.tasks || []).find((x) => x.uid === uid);
+    if (!t || t.done) return false;
+    t.progress = U.clamp(progress, 0, 1);
+    return true;
+  }
+
+  /* =========================================================
+   *  Чат и голоса ботов
+   * ========================================================= */
+  const CHAT_LINES = {
+    accuse: ['{a}: {b} был рядом с телом, я видел.', '{a}: Меня бесит, что {b} молчит.', '{a}: {b}, где ты был?', '{a}: Голосую за {b}, слишком тихо себя ведёт.'],
+    defend: ['{a}: Я выполнял задания, проверьте прогресс.', '{a}: Я вообще не заходил туда.', '{a}: Меня подставляют, серьёзно.'],
+    skip: ['{a}: Недостаточно данных, пропускаю.', '{a}: Давайте пропустим и просто поиграем.', '{a}: Никого не заметил.'],
+    witness: ['{a}: Видел, как {b} выходил из вентиляции!', '{a}: {b} и {c} вместе пошли в сторону {room}.'],
+    panic: ['{a}: Реактор! Кто-нибудь, бегите туда!', '{a}: Свет вырубило, сидите на месте.'],
+  };
+
+  function fill(tpl, vars) {
+    return tpl.replace(/\{(\w+)\}/g, (m, k) => (vars[k] != null ? vars[k] : m));
+  }
+
+  function generateBotChat(match) {
+    const m = match.meeting;
+    if (!m) return;
+    const alive = match.players.filter((p) => p.alive);
+    const starter = m.starterId && getPlayer(match, m.starterId);
+    if (starter) {
+      m.chat.push({ fromId: starter.id, text: m.kind === 'report'
+        ? `Найден труп${m.victimId ? ' (' + getPlayer(match, m.victimId).name + ')' : ''}!` : 'Экстренный сбор!', kind: 'report' });
+    }
+    const shuffled = match.rng.shuffle(alive.slice()).slice(0, Math.min(alive.length, 3));
+    for (const bot of shuffled) {
+      if (!bot.bot) continue;
+      const others = alive.filter((q) => q !== bot);
+      const target = others.length ? match.rng.pick(others) : null;
+      const r = match.rng();
+      let pool, vars;
+      if (target && bot.isImpostor) {
+        // Саботажник подставляет «мирного» подозреваемого.
+        const scapegoat = match.rng.pick(others.filter((q) => !q.isImpostor).length ? others.filter((q) => !q.isImpostor) : others);
+        pool = CHAT_LINES.accuse; vars = { a: bot.name, b: scapegoat.name };
+      } else if (target && (r < 0.45 || bot.ai.sawVent)) {
+        const imp = match.players.find((q) => q.isImpostor && q.alive && q !== bot);
+        if (imp && bot.ai.sawVent) { pool = CHAT_LINES.witness; vars = { a: bot.name, b: imp.name, c: match.rng.pick(alive).name, room: bot.ai.sawVentRoom || 'трюм' }; }
+        else { pool = CHAT_LINES.accuse; vars = { a: bot.name, b: target.name }; }
+      } else if (r < 0.7) {
+        pool = CHAT_LINES.defend; vars = { a: bot.name };
+      } else {
+        pool = CHAT_LINES.skip; vars = { a: bot.name };
+      }
+      m.chat.push({ fromId: bot.id, text: fill(match.rng.pick(pool), vars) });
+    }
+    // Реакция на саботаж до собрания.
+    if (match.sabotage.active) {
+      const others = alive.filter((p) => !p.bot ? false : true);
+      if (others.length) m.chat.push({ fromId: match.rng.pick(others).id, text: fill(match.rng.pick(CHAT_LINES.panic), { a: match.rng.pick(others).name }) });
+    }
+    m.chat = m.chat.slice(0, 8);
+  }
+
+  function botVotes(match) {
+    const m = match.meeting;
+    const alive = match.players.filter((p) => p.alive);
+    for (const bot of alive) {
+      if (!bot.bot) continue;
+      let target = null;
+      // Саботажник голосует против мирного, но иногда «пропускает» для алиби.
+      if (bot.isImpostor) {
+        const crew = alive.filter((q) => !q.isImpostor && q !== bot);
+        if (crew.length && match.rng.chance(0.72)) target = match.rng.pick(crew);
+      } else {
+        const imp = match.players.find((q) => q.isImpostor && q.alive);
+        if (imp && imp.revealedAt === match.time - 1) target = imp;
+        else if (imp && bot.ai.suspectId && match.rng.chance(0.35)) target = getPlayer(match, bot.ai.suspectId);
+        else if (imp && match.meeting.victimId && match.rng.chance(0.5)) {
+          // Ищем, кто был рядом с телом.
+          const victim = getPlayer(match, match.meeting.victimId);
+          const near = alive.filter((q) => q !== bot && q.alive && !q.isImpostor && victim && Math.hypot(q.body.x - victim.body.x, q.body.y - victim.body.y) < 90);
+          if (near.length) target = match.rng.pick(near);
+        }
+      }
+      castVote(match, bot.id, target ? target.id : null);
+    }
+  }
+
+  /* =========================================================
+   *  ИИ ботов
+   * ========================================================= */
+  function botThink(match, p, dt) {
+    const ai = p.ai;
+    const body = p.body;
+    // Убитый/вне игры не думает.
+    if (!p.alive) return;
+
+    // Поиск трупа: увидели в радиусе обзора — идём к нему и отчитываемся.
+    if (!p.venting && match.state === STATE.PLAY) {
+      if (ai.reportTargetId) {
+        const c = getPlayer(match, ai.reportTargetId);
+        if (!c || c.alive || c.reported) ai.reportTargetId = null;
+      }
+      if (!ai.reportTargetId && match.time > (ai.corpseScanAt || 0)) {
+        ai.corpseScanAt = match.time + 0.45;
+        for (const q of match.players) {
+          if (q.alive || q.reported) continue;
+          const d = Math.hypot(q.corpseX - body.x, q.corpseY - body.y);
+          if (d > 320) continue;
+          if (!ship.hasLineOfSight(body.x, body.y, q.corpseX, q.corpseY, { step: 18 })) continue;
+          ai.reportTargetId = q.id;
+          break;
+        }
+      }
+      if (ai.reportTargetId) {
+        const c = getPlayer(match, ai.reportTargetId);
+        const d = Math.hypot(c.corpseX - body.x, c.corpseY - body.y);
+        if (d < B.reportDistance - 10) {
+          // Импостеры «находят» трупы редко — только ради алиби.
+          if (!p.isImpostor || match.rng.chance(0.35)) {
+            ai.reportTargetId = null;
+            body.moving = false;
+            tryReport(match, p);
+            return;
+          }
+        } else {
+          moveAlong(match, p, { x: c.corpseX, y: c.corpseY }, 1.05);
+          return;
+        }
+      }
+    }
+
+    // Реакция экипажа на саботаж: ближайшие двое бегут чинить.
+    if (!p.isImpostor) {
+      const sab = match.sabotage.active;
+      if (!sab) {
+        if (ai.mode === 'fixLights' || ai.mode === 'reactor' || ai.mode === 'o2') ai.mode = 'task';
+        ai.lightsStarted = 0;
+      } else {
+        const role = crewSabotageRole(match, p);
+        if (sab === 'lights' && role === 'lights') ai.mode = 'fixLights';
+        else if (sab === 'reactor' && (role === 'pad0' || role === 'pad1')) { ai.mode = 'reactor'; ai.pad = role === 'pad1' ? 1 : 0; }
+        else if (sab === 'o2' && (role === 'o2-a' || role === 'o2-b')) { ai.mode = 'o2'; ai.o2Point = role; }
+        else if (ai.mode === 'fixLights' || ai.mode === 'reactor' || ai.mode === 'o2') ai.mode = 'task';
+      }
+    }
+
+    switch (ai.mode || 'task') {
+      case 'reactor': botReactor(match, p, dt); break;
+      case 'o2': botO2(match, p, dt); break;
+      case 'fixLights': botFixLights(match, p, dt); break;
+      case 'hunt': botHunt(match, p, dt); break;
+      case 'flee': botFlee(match, p, dt); break;
+      case 'escape': botEscape(match, p, dt); break;
+      case 'meetingGoal': botIdleWalk(match, p, dt); break;
+      default: // 'task' / 'idle'
+        if (p.isImpostor) botImpostorIdle(match, p, dt);
+        else botCrewTask(match, p, dt);
+    }
+
+    // Отчёт о трупе для всех (кроме убийцы).
+    if (ai.reportAt && match.time >= ai.reportAt) {
+      ai.reportAt = 0;
+      const c = nearestCorpse(match, p);
+      if (c) { tryReport(match, p); return; }
+    }
+
+    // Импостер: саботаж по таймингу.
+    if (p.isImpostor && !p.bot) return;
+    if (p.isImpostor && p.bot) maybeBotSabotage(match, p);
+  }
+
+  /** Сдвинуть бота с угла/затора: короткий обход в сторону. */
+  function unstick(match, p) {
+    const ai = p.ai;
+    const body = p.body;
+    for (let i = 0; i < 24; i++) {
+      const a = match.rng() * TAU;
+      const rad = match.rng.range(28, 90);
+      const x = body.x + Math.cos(a) * rad, y = body.y + Math.sin(a) * rad;
+      if (ship.isFree(x, y, B.playerRadius)) {
+        ai.sidestep = { x, y, until: match.time + 0.45 };
+        ai.path = null; ai.repathAt = 0;
+        return true;
+      }
+    }
+    // Совсем застряли — телепорт в ближайшую свободную точку (крайний случай).
+    const free = ship.nearestFree(body.x, body.y, B.playerRadius + 2);
+    if (Math.hypot(free.x - body.x, free.y - body.y) > 24) { body.x = free.x; body.y = free.y; }
+    ai.path = null; ai.repathAt = 0;
+    return false;
+  }
+
+  function moveAlong(match, p, target, speedMul) {
+    const ai = p.ai;
+    const body = p.body;
+    if (!target) return false;
+    const d = Math.hypot(target.x - body.x, target.y - body.y);
+    if (d < 8) { body.moving = false; return true; }
+    if (ai.sidestep && match.time < ai.sidestep.until) {
+      target = ai.sidestep;
+    } else if (ai.sidestep) {
+      ai.sidestep = null;
+    }
+    if (ai.repathAt < match.time || !ai.path || ai.path.length === 0) {
+      ai.path = VP.nav.findPath(body.x, body.y, target.x, target.y, 6000) || [];
+      ai.pathIndex = 0;
+      ai.repathAt = match.time + 1.1 + Math.random() * 0.4;
+    }
+    let next = ai.path && ai.path[ai.pathIndex];
+    while (next && Math.hypot(next.x - body.x, next.y - body.y) < 10) {
+      ai.pathIndex++;
+      next = ai.path[ai.pathIndex];
+    }
+    if (!next) {
+      // Прямой ход, если линии хватает.
+      if (VP.nav.lineWalkable(body.x, body.y, target.x, target.y)) next = target;
+      else { ai.repathAt = 0; return false; }
+    }
+    const dx = next.x - body.x, dy = next.y - body.y;
+    const len = Math.hypot(dx, dy) || 1;
+    const speed = (p.isImpostor ? B.impostorSpeed : B.crewSpeed) * (speedMul || 1);
+    const px = body.x, py = body.y;
+    const step = (match._dt || DT);
+    tryMove(body, (dx / len) * speed * step, (dy / len) * speed * step, B.playerRadius);
+    body.faceX = dx / len; body.faceY = dy / len;
+    body.moving = true;
+    body.walkPhase += DT * 9;
+    // Детектор застревания.
+    const moved = Math.hypot(body.x - px, body.y - py);
+    const stepDt = (match._dt || DT);
+    if (moved < speed * stepDt * 0.25) {
+      ai.stuckTime = (ai.stuckTime || 0) + stepDt;
+      if (ai.stuckTime > 0.55) { ai.stuckTime = 0; unstick(match, p); }
+    } else ai.stuckTime = 0;
+    return d < 12;
+  }
+
+  /** Курсор-блуждание для импостера без цели. */
+  function botIdleWalk(match, p, dt) {
+    const ai = p.ai;
+    if (!ai.wanderTarget || Math.hypot(ai.wanderTarget.x - p.body.x, ai.wanderTarget.y - p.body.y) < 20) {
+      const room = match.rng.pick(ship.rooms);
+      ai.wanderTarget = ship.randomPointInRoom(room, match.rng, B.playerRadius);
+    }
+    moveAlong(match, p, ai.wanderTarget, 0.6);
+  }
+
+  /* --- Экипаж: задания --- */
+  function botCrewTask(match, p, dt) {
+    const ai = p.ai;
+    let task = ai.task;
+    const remaining = p.tasks.filter((t) => !t.done);
+    if (!task || task.done) {
+      if (remaining.length === 0) { botIdleWalk(match, p, dt); return; }
+      task = ai.task = remaining[0];
+      ai.taskDoneAt = 0;
+      ai.repathAt = 0;
+    }
+    const point = { x: task.x, y: task.y };
+    const near = Math.hypot(point.x - p.body.x, point.y - p.body.y) < 34;
+    if (!near) {
+      moveAlong(match, p, point, 1);
+      // Иногда отступаем от стены (безопасность).
+      return;
+    }
+    // На точке — «выполняем» задание.
+    p.body.moving = false;
+    if (!ai.taskDoneAt) {
+      ai.taskDoneAt = match.time + VP.minigames.botSolveTime(task.type, match.rng);
+    } else if (match.time >= ai.taskDoneAt) {
+      completeTask(match, p, task.uid);
+      ai.task = null;
+      ai.taskDoneAt = 0;
+    }
+    // Шанс заметить саботажника рядом и запомнить подозрение.
+    if (match.rng.chance(0.02)) {
+      for (const q of match.players) {
+        if (q.alive && q.isImpostor && Math.hypot(q.body.x - p.body.x, q.body.y - p.body.y) < 150) {
+          ai.suspectId = q.id;
+        }
+      }
+    }
+  }
+
+  /* --- Кто из экипажа что чинит: назначаем ближайших --- */
+  function crewSabotageRole(match, p) {
+    const key = match.sabotage.active;
+    if (match._crewAssign && match._crewAssign.key === key && match._crewAssign.at > match.time - 1) {
+      return match._crewAssign.map[p.id] || null;
+    }
+    const crew = match.players.filter((q) => q.alive && !q.isImpostor && !q.venting);
+    const kinds = key === 'reactor' ? ship.reactorPads : key === 'o2' ? ship.sabotagePoints.o2 : [ship.sabotagePoints.lights];
+    const roles = key === 'reactor' ? ['pad0', 'pad1'] : key === 'o2' ? ['o2-a', 'o2-b'] : ['lights'];
+    const map = {};
+    // Жадное назначение: каждому посту — ближайший ещё не занятый член экипажа.
+    const taken = [];
+    for (let i = 0; i < kinds.length; i++) {
+      let best = null, bestD = Infinity;
+      for (const q of crew) {
+        if (taken.indexOf(q) !== -1) continue;
+        if (key === 'lights' && q.ai.lightsStarted && match.time - q.ai.lightsStarted > 30) continue;
+        const d = Math.hypot(kinds[i].x - q.body.x, kinds[i].y - q.body.y);
+        if (d < bestD) { bestD = d; best = q; }
+      }
+      if (best) { taken.push(best); map[best.id] = roles[i]; }
+    }
+    match._crewAssign = { key, at: match.time, map };
+    return map[p.id] || null;
+  }
+
+  /* --- Экипаж: реактор --- */
+  function botReactor(match, p, dt) {
+    const padIndex = p.ai.pad === 1 ? 1 : 0;
+    const pad = ship.reactorPads[padIndex];
+    const near = Math.hypot(pad.x - p.body.x, pad.y - p.body.y) < 56;
+    if (!near) { moveAlong(match, p, pad, 1.15); return; }
+    p.body.moving = false;
+    setReactorPad(match, p, padIndex, true);
+  }
+
+  /* --- Экипаж: кислород --- */
+  function botO2(match, p, dt) {
+    if (match.sabotage.active !== 'o2') { p.ai.mode = 'task'; return; }
+    const pointId = p.ai.o2Point || 'o2-a';
+    if (match.sabotage.fixed[pointId]) {
+      // Панель уже введена — помогаем на другой, если она свободна.
+      const other = pointId === 'o2-a' ? 'o2-b' : 'o2-a';
+      if (!match.sabotage.fixed[other]) { p.ai.o2Point = other; return; }
+      p.ai.mode = 'task'; return;
+    }
+    const pt = ship.sabotagePoints.o2.find((q) => q.id === pointId);
+    if (Math.hypot(pt.x - p.body.x, pt.y - p.body.y) > 54) { moveAlong(match, p, pt, 1.15); return; }
+    p.body.moving = false;
+    if (!p.ai.o2Started) p.ai.o2Started = match.time;
+    if (match.time - p.ai.o2Started > 4.5) {
+      solveO2(match, p, pointId, match.o2Codes[pointId]);
+      p.ai.o2Started = 0;
+    }
+  }
+
+  function botFixLights(match, p, dt) {
+    const pt = ship.sabotagePoints.lights;
+    if (match.sabotage.active !== 'lights') { p.ai.mode = 'task'; return; }
+    if (Math.hypot(pt.x - p.body.x, pt.y - p.body.y) > 55) { moveAlong(match, p, pt, 1.1); return; }
+    p.body.moving = false;
+    // Бот «щёлкает реле» со временем.
+    if (!p.ai.lightsStarted) p.ai.lightsStarted = match.time;
+    if (match.time - p.ai.lightsStarted > 3.2) { fixLights(match, p); p.ai.lightsStarted = 0; p.ai.mode = 'task'; }
+  }
+
+  /* --- Импостер: охота --- */
+  function botImpostorIdle(match, p, dt) {
+    const ai = p.ai;
+    // Выбираем жертву раз в пару секунд.
+    if (match.time > ai.nextThink) {
+      ai.nextThink = match.time + 1.6;
+      const candidates = match.players.filter((q) => q.alive && !q.isImpostor);
+      if (!candidates.length) return;
+      let best = null, bestScore = Infinity;
+      for (const c of candidates) {
+        const d = Math.hypot(c.body.x - p.body.x, c.body.y - p.body.y);
+        // приоритет — одиночки (нет союзников рядом)
+        const allies = match.players.filter((q) => q.alive && !q.isImpostor && q !== c && Math.hypot(q.body.x - c.body.x, q.body.y - c.body.y) < 170).length;
+        const score = d * 0.6 + allies * 420 + (c.ai.mode === 'task' ? 0 : 200);
+        if (score < bestScore) { bestScore = score; best = c; }
+      }
+      ai.killTarget = best ? best.id : null;
+      // Саботаж в стратегически удобный момент.
+    }
+    const target = ai.killTarget && getPlayer(match, ai.killTarget);
+    if (!target || !target.alive) { botIdleWalk(match, p, dt); return; }
+    const d = Math.hypot(target.body.x - p.body.x, target.body.y - p.body.y);
+    // Слишком людно — ждём или уходим в вентиляцию.
+    const witnesses = match.players.filter((q) => q.alive && !q.isImpostor && q !== target && Math.hypot(q.body.x - p.body.x, q.body.y - p.body.y) < 190);
+    if (witnesses.length > 0 && d > B.killDistance) {
+      const v = nearestVent(match, p);
+      if (v && match.time > p.venting && !p.venting && match.rng.chance(0.15)) {
+        enterVent(match, p, v);
+        p.ai.mode = 'escape';
+        return;
+      }
+    }
+    if (d > B.killDistance * 0.8) { moveAlong(match, p, target.body, 1); return; }
+    if (witnesses.length > 0) { botIdleWalk(match, p, dt); return; }
+    if (match.time >= p.killReadyAt) {
+      const killed = tryKill(match, p);
+      if (killed) {
+        // Убегаем.
+        p.ai.mode = 'flee';
+        p.ai.fleeUntil = match.time + 2.6;
+        p.ai.fleeFrom = { x: p.body.x, y: p.body.y };
+        return;
+      }
+      // Кулдаун — ведём себя мирно.
+      ai.killTarget = null;
+    }
+    // Иногда «прикидываемся» у задания.
+    botIdleWalk(match, p, dt);
+  }
+
+  function nearestVent(match, p) {
+    let best = null, bestD = 999;
+    for (const v of ship.vents) {
+      const d = Math.hypot(v.x - p.body.x, v.y - p.body.y);
+      if (d < 150 && d < bestD) { best = v; bestD = d; }
+    }
+    return best;
+  }
+
+  function botHunt(match, p, dt) {
+    // Догоняем цель.
+    const target = p.ai.killTarget && getPlayer(match, p.ai.killTarget);
+    if (!target || !target.alive) { p.ai.mode = 'idle'; return; }
+    moveAlong(match, p, target.body, 1.2);
+    if (Math.hypot(target.body.x - p.body.x, target.body.y - p.body.y) < B.killDistance * 0.9) tryKill(match, p);
+  }
+
+  function botFlee(match, p, dt) {
+    if (match.time > p.ai.fleeUntil) { p.ai.mode = 'idle'; p.ai.killTarget = null; return; }
+    if (p.venting) { ventTravel(match, p, 1); return; }
+    const v = nearestVent(match, p);
+    if (v && Math.hypot(v.x - p.body.x, v.y - p.body.y) < 40) {
+      enterVent(match, p, v);
+      p.ai.mode = 'escape';
+      p.ai.escapeAt = match.time + 0.9;
+      return;
+    }
+    if (!p.ai.fleeTarget || Math.hypot(p.ai.fleeTarget.x - p.body.x, p.ai.fleeTarget.y - p.body.y) < 20) {
+      const room = match.rng.pick(ship.rooms);
+      p.ai.fleeTarget = ship.randomPointInRoom(room, match.rng, B.playerRadius);
+    }
+    moveAlong(match, p, p.ai.fleeTarget, 1.05);
+  }
+
+  function botEscape(match, p, dt) {
+    if (!p.venting) { p.ai.mode = 'idle'; return; }
+    if (match.time > (p.ai.escapeAt || 0)) {
+      exitVent(match, p);
+      p.ai.mode = 'idle';
+      p.ai.killTarget = null;
+    }
+  }
+
+  function maybeBotSabotage(match, p) {
+    if (match.sabotage.active) return;
+    if (match.time < p.sabotageReadyAt) return;
+    if (match.time < p.ai.sabotageAt) return;
+    // Умный тайминг: саботируем, если есть чем заняться экипажу.
+    const alive = match.players.filter((q) => q.alive).length;
+    if (alive <= 3) return;
+    if (match.rng.chance(0.55)) {
+      const kinds = ['lights', 'reactor', 'o2'];
+      const kind = match.rng.weighted(kinds, (k) => (k === 'lights' ? 3 : k === 'reactor' ? 2 : 1));
+      trySabotage(match, p, kind);
+      p.ai.sabotageAt = match.time + 24 + Math.random() * 26;
+    } else {
+      p.ai.sabotageAt = match.time + 8;
+    }
+  }
+
+  /* =========================================================
+   *  Управление хостом (онлайн): начать/завершить раунд
+   * ========================================================= */
+  /** Дать/убрать управление игроком от человека (в локальной игре — сам себе). */
+  function setHost(match, playerId, isHost) {
+    const p = getPlayer(match, playerId);
+    if (!p) return;
+    p.isHost = !!isHost;
+    p.bot = !isHost;
+  }
+
+  /** Старт раунда: снять заставку. */
+  function beginRound(match) {
+    if (match.state !== STATE.INTRO) return false;
+    setState(match, STATE.PLAY);
+    pushEvent(match, { type: 'roundStart' });
+    return true;
+  }
+
+  function serializeFor(match, viewerId) {
+    return VP.serialize.buildSnapshot(match, viewerId);
+  }
+
+  function eventsSplice(match, limit) {
+    const n = limit == null ? match.events.length : limit;
+    return match.events.splice(0, n);
+  }
+
+  /* =========================================================
+   *  Экспорт
+   * ========================================================= */
+  VP.match = {
+    createMatch, tick, action, getPlayer, getLocal,
+    STATE, DT, TICK_RATE, ROUND_SECONDS, MAX_PLAYERS,
+    aliveCrew, aliveImpostors, countTasksTotal, countTasksDone,
+    tryKill, tryReport, isLightsOut, nearestCorpse, canVent,
+    castVote, useEmergency, startMeeting, resolveVotes,
+    setReactorPad, fixLights, solveO2, enterO2,
+    SABOTAGES: VP.data.SABOTAGES,
+    setHost, beginRound, serializeFor, eventsSplice, pushEvent, setState,
+  };
+})(typeof window !== 'undefined' ? window : globalThis);

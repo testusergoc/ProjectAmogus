@@ -1,0 +1,90 @@
+/* ============================================================
+ *  VOID PROTOCOL — serialize.js
+ *  Единый формат снапшота для сервера и локальной игры.
+ *  Скрывает роли и позиции трупов от тех, кому не положено.
+ * ============================================================ */
+(function (root) {
+  'use strict';
+  const VP = (root.VP = root.VP || {});
+
+  function playerColor(p) { return p.hex; }
+
+  function serializePlayer(p, match, viewer, showAll) {
+    const reveal = showAll || !p.alive || match.state === VP.match.STATE.END;
+    return {
+      id: p.id,
+      name: p.name,
+      colorId: p.colorId,
+      hex: p.hex,
+      x: Math.round(p.body.x * 10) / 10,
+      y: Math.round(p.body.y * 10) / 10,
+      faceX: Math.round((p.body.faceX || 0) * 100) / 100,
+      faceY: Math.round((p.body.faceY || 1) * 100) / 100,
+      walkPhase: Math.round((p.body.walkPhase || 0) * 100) / 100,
+      moving: !!p.body.moving,
+      alive: !!p.alive,
+      role: reveal ? (p.isImpostor ? 'impostor' : 'crew') : 'unknown',
+      venting: viewer && p.id === viewer.id ? !!p.venting : false,
+      hidden: !!p.venting && !(viewer && p.id === viewer.id),
+      corpseX: p.alive ? null : Math.round(p.corpseX),
+      corpseY: p.alive ? null : Math.round(p.corpseY),
+      killedAt: p.alive ? null : p.killedAt,
+      bot: !!p.bot,
+      disconnected: !!p.disconnected,
+      ejected: !!p.ejected,
+      tasksDone: viewer && p.id === viewer.id ? (p.tasks || []).filter((t) => t.done).length : null,
+      tasksTotal: viewer && p.id === viewer.id ? (p.tasks || []).length : null,
+    };
+  }
+
+  function serializeSabotage(match) {
+    return {
+      active: match.sabotage.active,
+      timer: Math.round(match.sabotage.timer * 10) / 10,
+      fixed: Object.assign({}, match.sabotage.fixed),
+      pads: match.sabotage.pads.slice(),
+    };
+  }
+
+  function serializeMeeting(match) {
+    const m = match.meeting;
+    if (!m) return null;
+    return {
+      kind: m.kind,
+      starterId: m.starterId,
+      victimId: m.victimId,
+      phase: m.phase,
+      timeLeft: Math.round(m.timeLeft * 10) / 10,
+      discussLeft: Math.round(m.discussLeft * 10) / 10,
+      chat: m.chat.map((c) => ({ fromId: c.fromId, text: c.text, name: c.name || null })),
+      votes: Object.assign({}, m.votes),
+      votedCount: m.votedCount,
+      result: m.result || null,
+      alive: match.players.filter((p) => p.alive).map((p) => p.id),
+      all: match.players.map((p) => ({ id: p.id, name: p.name, alive: p.alive, colorId: p.colorId, bot: p.bot })),
+    };
+  }
+
+  /** Полный снапшот для конкретного зрителя. */
+  function buildSnapshot(match, viewerId) {
+    const viewer = viewerId ? VP.match.getPlayer(match, viewerId) : null;
+    const showAll = !!(viewer && viewer.isImpostor) || match.state === VP.match.STATE.END;
+    return {
+      t: Math.round(match.time * 100) / 100,
+      state: match.state,
+      roundTimer: Math.round(match.roundTimer * 10) / 10,
+      tasksDone: VP.match.countTasksDone(match),
+      tasksTotal: VP.match.countTasksTotal(match),
+      youId: viewerId,
+      youAreImpostor: !!(viewer && viewer.isImpostor),
+      aliveCrew: VP.match.aliveCrew(match),
+      aliveImpostors: VP.match.aliveImpostors(match),
+      players: match.players.map((p) => serializePlayer(p, match, viewer, showAll)),
+      sabotage: serializeSabotage(match),
+      impostorIds: showAll ? match.impostorIds.slice() : [],
+      meeting: serializeMeeting(match),
+    };
+  }
+
+  VP.serialize = { playerColor, serializePlayer, serializeSabotage, serializeMeeting, buildSnapshot };
+})(typeof window !== 'undefined' ? window : globalThis);
