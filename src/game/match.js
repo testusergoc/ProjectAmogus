@@ -286,12 +286,6 @@
       case STATE.END: tickEnd(match, dt); break;
     }
 
-    // Сглаживание скорости/шага для всех живых.
-    for (const p of match.players) {
-      if (!p.body.moving && p.body.walkPhase) {
-        // walkPhase не обнуляем резко, чтобы ноги не дёргались
-      }
-    }
     return match;
   }
 
@@ -479,7 +473,7 @@
     match.sabotage.pads = [false, false];
     match.o2Codes = {};
     if (kind === 'o2') {
-      match.o2Codes = { 'o2-a': code(4), 'o2-b': code(4) };
+      match.o2Codes = { 'o2-a': code(4, match), 'o2-b': code(4, match) };
       match.sabotage.fixed = { 'o2-a': false, 'o2-b': false };
     }
     if (kind === 'lights') match.sabotage.fixed = { lights: false };
@@ -488,9 +482,10 @@
     return true;
   }
 
-  function code(n) {
+  function code(n, match) {
+    const rng = (match && match.rng) || U.makeRng((Math.random() * 1e9) | 0);
     let s = '';
-    for (let i = 0; i < n; i++) s += String(Math.floor(Math.random() * 10));
+    for (let i = 0; i < n; i++) s += String(rng.int(0, 9));
     return s;
   }
 
@@ -962,7 +957,7 @@
     if (ai.repathAt < match.time || !ai.path || ai.path.length === 0) {
       ai.path = VP.nav.findPath(body.x, body.y, target.x, target.y, 6000) || [];
       ai.pathIndex = 0;
-      ai.repathAt = match.time + 1.1 + Math.random() * 0.4;
+      ai.repathAt = match.time + 1.1 + match.rng() * 0.4;
     }
     let next = ai.path && ai.path[ai.pathIndex];
     while (next && Math.hypot(next.x - body.x, next.y - body.y) < 10) {
@@ -1210,7 +1205,7 @@
       const kinds = ['lights', 'reactor', 'o2'];
       const kind = match.rng.weighted(kinds, (k) => (k === 'lights' ? 3 : k === 'reactor' ? 2 : 1));
       trySabotage(match, p, kind);
-      p.ai.sabotageAt = match.time + 24 + Math.random() * 26;
+      p.ai.sabotageAt = match.time + 24 + match.rng() * 26;
     } else {
       p.ai.sabotageAt = match.time + 8;
     }
