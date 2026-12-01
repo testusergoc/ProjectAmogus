@@ -1,0 +1,189 @@
+/* ================= AMOGUS: COSMIC PROTOCOL ================= */
+:root{
+  --bg:#070a18;
+  --bg2:#0d1230;
+  --neon:#ff4d6d;
+  --cyan:#7de3ff;
+  --lime:#8dff7d;
+  --gold:#ffd76d;
+  --violet:#9b6dff;
+  --text:#e8ecff;
+  --muted:#8b93c4;
+  --card:rgba(19,25,58,.72);
+  --stroke:rgba(125,227,255,.18);
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{
+  font-family:'Rubik',system-ui,sans-serif;
+  background:var(--bg);
+  color:var(--text);
+  min-height:100vh;
+  overflow-x:hidden;
+}
+
+/* ---------- фон ---------- */
+.bg-nebula{
+  position:fixed;inset:0;z-index:-2;
+  background:
+    radial-gradient(60% 50% at 15% 10%, rgba(155,109,255,.22), transparent 60%),
+    radial-gradient(50% 45% at 85% 25%, rgba(255,77,109,.16), transparent 60%),
+    radial-gradient(70% 60% at 50% 100%, rgba(125,227,255,.12), transparent 60%),
+    linear-gradient(180deg,var(--bg) 0%, var(--bg2) 100%);
+}
+#stars{position:fixed;inset:0;z-index:-1;pointer-events:none}
+
+/* ---------- экраны ---------- */
+.screen{display:none;min-height:100vh}
+.screen.active{display:block}
+#game.active{display:flex;align-items:center;justify-content:center;position:relative}
+
+/* ---------- hero ---------- */
+.hero{max-width:1040px;margin:0 auto;padding:clamp(40px,8vh,90px) 24px 30px;text-align:center}
+.logo-wrap{display:flex;align-items:center;justify-content:center;gap:22px;flex-wrap:wrap}
+.crew-icon{width:96px;height:auto;filter:drop-shadow(0 0 22px rgba(255,77,109,.55));animation:bob 3.2s ease-in-out infinite}
+@keyframes bob{50%{transform:translateY(-12px) rotate(-3deg)}}
+.logo-text h1{
+  font-family:'Press Start 2P',monospace;
+  font-size:clamp(34px,7vw,64px);
+  letter-spacing:2px;
+  background:linear-gradient(90deg,var(--neon),var(--gold),var(--cyan));
+  -webkit-background-clip:text;background-clip:text;color:transparent;
+  filter:drop-shadow(0 4px 24px rgba(255,215,109,.35));
+}
+.tagline{font-family:'Press Start 2P',monospace;font-size:clamp(9px,1.6vw,13px);color:var(--cyan);letter-spacing:3px;margin-top:14px}
+.pitch{max-width:620px;margin:26px auto 0;color:var(--muted);font-size:17px;line-height:1.65}
+
+.menu-actions{display:flex;gap:14px;justify-content:center;flex-wrap:wrap;margin-top:34px}
+
+/* ---------- кнопки ---------- */
+.btn{
+  font-family:'Press Start 2P',monospace;font-size:12px;
+  padding:16px 26px;border-radius:12px;border:2px solid transparent;
+  cursor:pointer;text-decoration:none;color:var(--text);
+  transition:transform .15s, box-shadow .15s, background .15s;
+  display:inline-block;
+}
+.btn:active{transform:scale(.96)}
+.btn-primary{
+  background:linear-gradient(135deg,var(--neon),#ff8f4d);
+  box-shadow:0 8px 30px rgba(255,77,109,.45);
+}
+.btn-primary:hover{transform:translateY(-3px);box-shadow:0 14px 40px rgba(255,77,109,.6)}
+.btn-ghost{background:transparent;border-color:var(--stroke);color:var(--cyan)}
+.btn-ghost:hover{background:rgba(125,227,255,.08);transform:translateY(-3px)}
+.btn-mini{font-size:9px;padding:8px 14px;background:rgba(255,255,255,.06);border-color:var(--stroke);color:var(--muted);margin-top:12px}
+.btn-mini:hover{color:var(--neon)}
+
+/* ---------- панели ---------- */
+.panels{
+  max-width:1040px;margin:34px auto 0;padding:0 24px;
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:20px;
+}
+.panel{
+  background:var(--card);
+  border:1px solid var(--stroke);
+  border-radius:18px;padding:24px;
+  backdrop-filter:blur(12px);
+  box-shadow:0 20px 50px rgba(0,0,0,.35);
+  opacity:0;transform:translateY(24px);
+  transition:opacity .6s ease, transform .6s ease, border-color .3s;
+}
+.panel.revealed{opacity:1;transform:none}
+.panel:hover{border-color:rgba(125,227,255,.45)}
+.panel h2{font-size:18px;margin-bottom:16px;letter-spacing:.4px}
+.panel ul{list-style:none}
+.panel li{color:var(--muted);line-height:1.6;margin-bottom:10px;font-size:14.5px}
+kbd{
+  font-family:'Press Start 2P',monospace;font-size:9px;
+  background:rgba(125,227,255,.12);border:1px solid var(--stroke);
+  border-radius:6px;padding:5px 8px;color:var(--cyan);
+}
+.chip{font-weight:800;padding:2px 10px;border-radius:999px;font-size:13px;margin-right:6px}
+.chip-red{background:rgba(255,77,109,.18);color:var(--neon)}
+.chip-cyan{background:rgba(125,227,255,.15);color:var(--cyan)}
+.chip-lime{background:rgba(141,255,125,.15);color:var(--lime)}
+.chip-gold{background:rgba(255,215,109,.15);color:var(--gold)}
+
+/* лидерборд */
+.lb-list{counter-reset:lb;min-height:120px}
+.lb-list li{
+  display:flex;justify-content:space-between;align-items:baseline;
+  padding:8px 10px;border-radius:8px;margin-bottom:6px;
+  background:rgba(255,255,255,.04);font-size:14px;
+}
+.lb-list li::before{
+  counter-increment:lb;content:counter(lb) ".";
+  font-family:'Press Start 2P',monospace;font-size:9px;color:var(--gold);margin-right:10px;
+}
+.lb-list .lb-name{flex:1;margin-left:6px;font-weight:600}
+.lb-list .lb-score{font-family:'Press Start 2P',monospace;font-size:10px;color:var(--cyan)}
+.lb-empty{color:var(--muted);font-style:italic;justify-content:center!important}
+.lb-empty::before{display:none!important}
+
+.foot{text-align:center;color:var(--muted);font-size:13px;padding:44px 20px 30px}
+
+/* ---------- игровое поле ---------- */
+#canvas{
+  border-radius:16px;
+  border:1px solid var(--stroke);
+  box-shadow:0 0 60px rgba(155,109,255,.25), 0 30px 80px rgba(0,0,0,.5);
+  background:#05070f;
+  touch-action:none;cursor:crosshair;
+  max-width:calc(100vw - 24px);
+}
+.hud{
+  position:absolute;top:0;left:50%;transform:translateX(-50%);
+  width:min(960px,calc(100vw - 24px));
+  display:flex;justify-content:space-between;align-items:flex-start;
+  padding:14px 18px;pointer-events:none;gap:12px;
+}
+.hud-left{display:flex;flex-direction:column;gap:4px}
+.hud-score{font-family:'Press Start 2P',monospace;font-size:20px;color:var(--gold);text-shadow:0 0 18px rgba(255,215,109,.6)}
+.hud-mult{font-family:'Press Start 2P',monospace;font-size:10px;color:var(--neon)}
+.hud-center{flex:1;max-width:340px;display:flex;flex-direction:column;gap:6px;align-items:center}
+.shieldbar{width:100%;height:14px;border-radius:999px;background:rgba(255,255,255,.08);border:1px solid var(--stroke);overflow:hidden}
+#shield-fill{height:100%;width:100%;border-radius:999px;background:linear-gradient(90deg,var(--cyan),var(--lime));transition:width .2s, background .3s}
+.hud-wave{font-family:'Press Start 2P',monospace;font-size:9px;color:var(--muted);letter-spacing:2px}
+.hud-right{display:flex;gap:8px;pointer-events:auto}
+.icon-btn{
+  width:38px;height:38px;border-radius:10px;border:1px solid var(--stroke);
+  background:rgba(19,25,58,.7);color:var(--text);font-size:16px;cursor:pointer;
+  transition:transform .15s,border-color .15s;
+}
+.icon-btn:hover{transform:translateY(-2px);border-color:var(--cyan)}
+
+/* ---------- overlay ---------- */
+.overlay{
+  position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+  background:rgba(5,7,15,.72);backdrop-filter:blur(6px);border-radius:16px;z-index:5;
+}
+.overlay.hidden{display:none}
+.overlay-card{
+  background:var(--card);border:1px solid var(--stroke);border-radius:18px;
+  padding:34px 38px;text-align:center;max-width:420px;width:calc(100% - 40px);
+  box-shadow:0 30px 80px rgba(0,0,0,.6);
+  animation:pop .35s cubic-bezier(.2,1.4,.4,1);
+}
+@keyframes pop{from{transform:scale(.85);opacity:0}}
+.overlay-card h2{font-family:'Press Start 2P',monospace;font-size:20px;margin-bottom:14px;color:var(--cyan)}
+.ov-sub{color:var(--muted);margin-bottom:18px;line-height:1.6}
+.record-badge{
+  display:inline-block;margin-bottom:14px;padding:8px 16px;border-radius:999px;
+  background:rgba(255,215,109,.15);color:var(--gold);font-weight:800;
+  animation:glowpulse 1.2s ease-in-out infinite;
+}
+.record-badge.hidden{display:none}
+@keyframes glowpulse{50%{box-shadow:0 0 24px rgba(255,215,109,.5)}}
+#ov-name{
+  font-family:'Press Start 2P',monospace;font-size:11px;text-align:center;
+  background:rgba(255,255,255,.06);border:1px solid var(--stroke);border-radius:10px;
+  color:var(--text);padding:12px;width:100%;margin-bottom:18px;outline:none;
+}
+#ov-name:focus{border-color:var(--cyan)}
+.overlay-actions{display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
+
+@media (max-width:640px){
+  .hud-score{font-size:15px}
+  .overlay-card{padding:24px}
+}
