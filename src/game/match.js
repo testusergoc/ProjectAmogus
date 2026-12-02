@@ -959,7 +959,6 @@
       case 'reactor': botReactor(match, p, dt); break;
       case 'o2': botO2(match, p, dt); break;
       case 'fixLights': botFixLights(match, p, dt); break;
-      case 'hunt': botHunt(match, p, dt); break;
       case 'flee': botFlee(match, p, dt); break;
       case 'escape': botEscape(match, p, dt); break;
       case 'meetingGoal': botIdleWalk(match, p, dt); break;
@@ -1230,14 +1229,6 @@
       if (d < 150 && d < bestD) { best = v; bestD = d; }
     }
     return best;
-  }
-
-  function botHunt(match, p, dt) {
-    // Догоняем цель.
-    const target = p.ai.killTarget && getPlayer(match, p.ai.killTarget);
-    if (!target || !target.alive) { p.ai.mode = 'idle'; return; }
-    moveAlong(match, p, target.body, 1.2);
-    if (Math.hypot(target.body.x - p.body.x, target.body.y - p.body.y) < B.killDistance * 0.9) tryKill(match, p);
   }
 
   function botFlee(match, p, dt) {
