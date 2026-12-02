@@ -14,12 +14,12 @@ let JSDOM = null;
 try { JSDOM = require('jsdom').JSDOM; } catch (e) { JSDOM = null; }
 const SKIP = JSDOM ? false : 'jsdom не установлен';
 
-function boot(t) {
+function boot(t, width) {
   const dom = new JSDOM('<html><body><div id="joystick"><div class="knob"></div></div></body></html>',
     { runScripts: 'outside-only' });
   const w = dom.window;
   t.after(() => w.close());
-  Object.defineProperty(w, 'innerWidth', { value: 1000, configurable: true });
+  Object.defineProperty(w, 'innerWidth', { value: width || 1000, configurable: true });
   // preventDefault на touch/keydown jsdom поддерживает, но requestAnimationFrame не нужен.
   w.eval(fs.readFileSync(path.join(ROOT, 'public/js/input.js'), 'utf8'));
   w.VP.input.setEnabled(true);
@@ -83,4 +83,33 @@ test('consumePress забирает одно конкретное нажатие
   assert.strictEqual(input.consumePress('KeyE'), true, 'нажатие найдено');
   assert.strictEqual(input.consumePress('KeyE'), false, 'повторно не забирается');
   assert.deepStrictEqual(Array.from(input.consumePresses()), ['KeyM'], 'остальные нажатия не тронуты');
+});
+
+
+function touch(w, type, x, y, id) {
+  const e = new w.Event(type, { bubbles: true, cancelable: true });
+  Object.defineProperty(e, 'changedTouches', { value: [{ clientX: x, clientY: y, identifier: id || 1 }] });
+  w.dispatchEvent(e);
+}
+
+test('жест: свайп вверх справа — действие, обычный тап — нет', { skip: SKIP }, (t) => {
+  const { w, input } = boot(t);
+  touch(w, 'touchstart', 800, 300);
+  touch(w, 'touchend', 805, 220);
+  assert.strictEqual(input.consumePress('KeyE'), true, 'свайп вверх дал действие');
+  assert.strictEqual(input.consumePress('KeyE'), false, 'действие не дублируется');
+
+  touch(w, 'touchstart', 800, 300);
+  touch(w, 'touchend', 800, 300);
+  assert.strictEqual(input.consumePress('KeyE'), false, 'тап не даёт действия');
+});
+
+test('узкий экран: зона джойстика не заходит под правые кнопки', { skip: SKIP }, (t) => {
+  const { w, input } = boot(t, 360);
+  touch(w, 'touchstart', 300, 500, 7);
+  assert.strictEqual(input.joystick.active, false, 'правая зона не начинает джойстик');
+  touch(w, 'touchend', 300, 500, 7);
+  touch(w, 'touchstart', 100, 500, 8);
+  assert.strictEqual(input.joystick.active, true, 'левая зона начинает джойстик');
+  touch(w, 'touchend', 100, 500, 8);
 });
