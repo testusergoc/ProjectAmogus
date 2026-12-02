@@ -68,11 +68,17 @@
     return document.getElementById('joystick');
   }
 
+  // На узких экранах кнопки действий занимают правый нижний угол:
+  // зона джойстика сужается, чтобы палец не попадал под кнопки.
+  function joystickZone(width) {
+    return width <= 700 ? 0.42 : 0.55;
+  }
+
   root.addEventListener('touchstart', (e) => {
     const t = e.changedTouches[0];
     if (!t) return;
     // Левая половина экрана — джойстик.
-    if (t.clientX < root.innerWidth * 0.55) {
+    if (t.clientX < root.innerWidth * joystickZone(root.innerWidth)) {
       joy.active = true; joy.id = t.identifier;
       joy.cx = t.clientX; joy.cy = t.clientY;
       joy.x = t.clientX; joy.y = t.clientY; joy.mag = 0;
@@ -89,6 +95,7 @@
       setAim(t.clientX, t.clientY);
       pressOnce.push('Tap');
       aim.tapX = t.clientX; aim.tapY = t.clientY;
+      aim.swipe = { id: t.identifier, x: t.clientX, y: t.clientY };
     }
   }, { passive: true });
 
@@ -116,6 +123,12 @@
         joy.active = false; joy.id = null; joy.mag = 0;
         const el = joystickElement();
         if (el) el.style.display = 'none';
+      }
+      if (aim.swipe && t.identifier === aim.swipe.id) {
+        const dx = t.clientX - aim.swipe.x, dy = t.clientY - aim.swipe.y;
+        // Свайп вверх по правой половине — то же, что E: действие/убийство.
+        if (dy < -40 && Math.abs(dx) < 60) pressOnce.push('KeyE');
+        aim.swipe = null;
       }
     }
   }

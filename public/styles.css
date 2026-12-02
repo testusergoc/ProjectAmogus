@@ -545,6 +545,15 @@ kbd {
   .meeting-strip { gap: 6px; padding: 8px; }
   .strip-player canvas { width: 32px; height: 36px; }
 }
+@media (max-width: 700px) {
+  .actions {
+    width: 112px; display: grid; grid-template-columns: repeat(2, 1fr);
+    gap: 5px; justify-content: end;
+  }
+  .action-btn { min-width: 0; padding: 7px 3px 6px; border-radius: 10px; }
+  .action-btn .ab-icon { font-size: 15px; }
+  .action-btn .ab-label { font-size: 7px; letter-spacing: 0; }
+}
 @media (hover: none) {
   .action-btn .ab-key { display: none; }
 }
