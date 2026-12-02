@@ -133,3 +133,20 @@ test('botSolveTime в разумных пределах для всех типо
     assert.ok(t > 2 && t < 9, type + ': ' + t);
   }
 });
+
+test('фабрика: lights создаётся и решается', () => {
+  const mg = MG.create('lights', U.makeRng(11));
+  assert.strictEqual(mg.type, 'lights');
+  for (const i of mg.order) mg.toggle(i);
+  assert.strictEqual(mg.solved, true);
+});
+
+test('botSolveTime знает lights', () => {
+  const t = MG.botSolveTime('lights', U.makeRng(12));
+  assert.ok(t >= 4 && t <= 6, 'lights: ' + t);
+});
+
+test('у задания lights есть метаданные', () => {
+  assert.ok(VP.data.TASK_META.lights);
+  assert.strictEqual(VP.data.TASK_META.lights.name, 'Электрощит');
+});

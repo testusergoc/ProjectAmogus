@@ -26,10 +26,29 @@
 
   const ROLE = {
     CREW: 'crew',
+    ENGINEER: 'engineer',
     IMPOSTOR: 'impostor',
   };
 
+  // Что призрак может делать: всё, кроме убийств и заданий.
+  const GHOST_RULES = {
+    canKill: false,
+    canTask: false,
+    canVote: false,
+    canChat: false,
+    canSabotage: false,
+    canVent: false,
+    canReport: false,
+    canFly: true,
+  };
+
   const ROLE_INFO = {
+    engineer: {
+      name: 'Инженер',
+      title: 'ИНЖЕНЕР',
+      color: '#ffd166',
+      desc: 'Вы чините системы быстрее остальных: свет — мгновенно, панели реактора и кислорода — на 40% быстрее. Саботажники охотятся на инженеров первыми.',
+    },
     crew: {
       name: 'Экипаж',
       title: 'ЧЛЕН ЭКИПАЖА',
@@ -50,10 +69,11 @@
     ventSpeed: 260,
     playerRadius: 13,
     killDistance: 46,
-    killCooldown: 24,
-    killCooldownAfterMeeting: 18,
+    killCooldown: 14,
+    killCooldownAfterMeeting: 12,
     sabotageCooldown: 26,
     reportDistance: 62,
+    taskDistance: 60,
     taskCount: 6,
     meetingTime: 34,
     discussTime: 4,
@@ -65,6 +85,14 @@
     ventKillLockTime: 1.4,
     crewVision: 250,
     impostorVision: 340,
+    // Призрак: после смерти игрок не замирает на трупе, а летает по кораблю.
+    // Скорость чуть выше импостера, радиус меньше — пролезает в проёмы.
+    ghostSpeed: 200,
+    ghostRadius: 11,
+    // Инженер: сколько секунд держит панель реактора/кислорода и как быстро
+    // чинит свет. Обычный член экипажа делает то же медленнее.
+    engineerHoldTime: 1.6,
+    crewHoldTime: 3.0,
     botKillChance: 0.9,
   };
 
@@ -107,6 +135,7 @@
     hold:      { name: 'Калибровка',   hint: 'Удерживайте кнопку до заполнения' },
     asteroids: { name: 'Турель',       hint: 'Сбейте все астероиды кликами' },
     simon:     { name: 'Коды',         hint: 'Повторите последовательность' },
+    lights:    { name: 'Электрощит',   hint: 'Щёлкните реле в порядке 1 → 2 → 3 → 4' },
   };
 
   const TIPS = [
@@ -127,5 +156,5 @@
     vent: ['Шум из вентиляции...', 'Что-то шевельнулось в решётке'],
   };
 
-  VP.data = { COLORS, BOT_NAMES, ROLE, ROLE_INFO, BALANCE, SABOTAGES, TASK_META, TIPS, QUOTES };
+  VP.data = { COLORS, BOT_NAMES, ROLE, ROLE_INFO, GHOST_RULES, BALANCE, SABOTAGES, TASK_META, TIPS, QUOTES };
 })(typeof window !== 'undefined' ? window : globalThis);
