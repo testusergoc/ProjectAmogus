@@ -892,7 +892,9 @@
     if (!p.alive) return;
 
     // Поиск трупа: увидели в радиусе обзора — идём к нему и отчитываемся.
-    if (!p.venting && match.state === STATE.PLAY) {
+    // Побег с места убийства важнее: саботажник не должен «находить» свой труп.
+    const fleeing = ai.mode === 'flee' || ai.mode === 'escape';
+    if (!p.venting && !fleeing && match.state === STATE.PLAY) {
       if (ai.reportTargetId) {
         const c = getPlayer(match, ai.reportTargetId);
         if (!c || c.alive || c.reported) ai.reportTargetId = null;
@@ -901,6 +903,8 @@
         ai.corpseScanAt = match.time + 0.45;
         for (const q of match.players) {
           if (q.alive || q.reported) continue;
+          // Саботажник, решивший не сдавать труп, больше к нему не возвращается.
+          if (p.isImpostor && (ai.ignoredCorpses || []).indexOf(q.id) !== -1) continue;
           const d = Math.hypot(q.corpseX - body.x, q.corpseY - body.y);
           if (d > 320) continue;
           if (!ship.hasLineOfSight(body.x, body.y, q.corpseX, q.corpseY, { step: 18 })) continue;
@@ -913,12 +917,22 @@
         const d = Math.hypot(c.corpseX - body.x, c.corpseY - body.y);
         if (d < B.reportDistance - 10) {
           // Импостеры «находят» трупы редко — только ради алиби.
-          if (!p.isImpostor || match.rng.chance(0.35)) {
+          // Решение принимается ОДИН раз при подходе: раньше chance(0.35)
+          // вызывался каждый тик и импостер сдавал собственный труп почти
+          // всегда (95% собраний в ботовых матчах открывал саботажник).
+          if (!p.isImpostor) {
             ai.reportTargetId = null;
             body.moving = false;
             tryReport(match, p);
             return;
           }
+          ai.reportTargetId = null;
+          if (match.rng.chance(0.55)) {
+            body.moving = false;
+            tryReport(match, p);
+            return;
+          }
+          ai.ignoredCorpses = (ai.ignoredCorpses || []).concat([c.id]).slice(-8);
         } else {
           moveAlong(match, p, { x: c.corpseX, y: c.corpseY }, 1.05);
           return;
@@ -1157,7 +1171,12 @@
       for (const c of candidates) {
         const d = Math.hypot(c.body.x - p.body.x, c.body.y - p.body.y);
         // приоритет — одиночки (нет союзников рядом)
-        const allies = match.players.filter((q) => q.alive && !q.isImpostor && q !== c && Math.hypot(q.body.x - c.body.x, q.body.y - c.body.y) < 170).length;
+        // Одиночку видно только по линии взгляда — как в реальной игре.
+        const allies = match.players.filter((q) => {
+          if (!q.alive || q.isImpostor || q === c) return false;
+          if (Math.hypot(q.body.x - c.body.x, q.body.y - c.body.y) >= 170) return false;
+          return ship.hasLineOfSight(q.body.x, q.body.y, c.body.x, c.body.y, { step: 18 });
+        }).length;
         const score = d * 0.6 + allies * 420 + (c.ai.mode === 'task' ? 0 : 200);
         if (score < bestScore) { bestScore = score; best = c; }
       }
@@ -1168,10 +1187,19 @@
     if (!target || !target.alive) { botIdleWalk(match, p, dt); return; }
     const d = Math.hypot(target.body.x - p.body.x, target.body.y - p.body.y);
     // Слишком людно — ждём или уходим в вентиляцию.
-    const witnesses = match.players.filter((q) => q.alive && !q.isImpostor && q !== target && Math.hypot(q.body.x - p.body.x, q.body.y - p.body.y) < 190);
+    // Свидетель — только тот, кто реально видит убийство: раньше в расчёт
+    // шли все в радиусе 190 px, включая стоящих за стеной, и саботажник
+    // почти никогда не решался напасть.
+    const witnesses = match.players.filter((q) => {
+      if (!q.alive || q.isImpostor || q === target) return false;
+      if (Math.hypot(q.body.x - p.body.x, q.body.y - p.body.y) >= 190) return false;
+      return ship.hasLineOfSight(q.body.x, q.body.y, p.body.x, p.body.y, { step: 18 });
+    });
     if (witnesses.length > 0 && d > B.killDistance) {
       const v = nearestVent(match, p);
-      if (v && match.time > p.venting && !p.venting && match.rng.chance(0.15)) {
+      // Было `match.time > p.venting`: сравнение числа с булевым флагом,
+      // условие выполнялось всегда. Нужен кулдаун вентиляции.
+      if (v && !p.venting && match.time >= p.ventCooldownUntil && match.rng.chance(0.15)) {
         enterVent(match, p, v);
         p.ai.mode = 'escape';
         return;
