@@ -47,6 +47,8 @@
       timer: Math.round(match.sabotage.timer * 10) / 10,
       fixed: Object.assign({}, match.sabotage.fixed),
       pads: match.sabotage.pads.slice(),
+      // Какие гермодвери заперты — клиенту нужно рисовать створки.
+      doors: (match.sabotage.doors || []).slice(),
     };
   }
 

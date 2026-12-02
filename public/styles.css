@@ -302,6 +302,7 @@ label input { margin-top: 6px; letter-spacing: 0; text-transform: none; color: v
 }
 .sabotage-banner.o2 { background: rgba(6, 34, 46, 0.88); border-color: rgba(106,216,255,0.6); box-shadow: 0 0 30px rgba(60,180,255,0.3); }
 .sabotage-banner.lights { background: rgba(44, 32, 6, 0.88); border-color: rgba(255,196,84,0.6); box-shadow: 0 0 30px rgba(255,190,60,0.3); }
+.sabotage-banner.doors { background: rgba(24, 20, 44, 0.9); border-color: rgba(157,140,255,0.6); box-shadow: 0 0 30px rgba(140,120,255,0.3); }
 .sab-icon { font-size: 15px; }
 .sab-text { font-family: var(--mono); font-size: 11px; letter-spacing: 0.18em; font-weight: 700; }
 .sab-timer { font-family: var(--mono); font-size: 14px; font-weight: 800; color: #ffd6dc; }

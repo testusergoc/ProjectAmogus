@@ -104,6 +104,9 @@
    * ========================================================= */
   function createMatch(opts) {
     opts = opts || {};
+    // Двери живут в общем состоянии карты: новый матч обязан открыть всё,
+    // что могло остаться запертым от предыдущего.
+    ship.closedDoors = {};
     const seed = opts.seed == null ? (Math.random() * 4294967295) >>> 0 : opts.seed;
     const match = {
       seed,
@@ -121,7 +124,7 @@
         bots: opts.bots == null ? 7 : opts.bots,
         playerName: opts.playerName || 'Игрок',
       },
-      sabotage: { active: null, timer: 0, fixed: {}, pads: [false, false], o2: {} },
+      sabotage: { active: null, timer: 0, fixed: {}, pads: [false, false], o2: {}, doors: [] },
       o2Codes: {},
       meeting: null,
       ejection: null,
@@ -540,11 +543,13 @@
     if (match.sabotage.active) return false;
     const def = VP.data.SABOTAGES.find((s) => s.id === kind);
     if (!def) return false;
+    if (kind === 'doors') return sabotageDoors(match, p, def);
     match.sabotage.active = kind;
     match.sabotage.timer = def.time;
     match.sabotage.fixed = {};
     match.sabotage.pads = [false, false];
     match.o2Codes = {};
+    match.sabotage.doors = [];
     if (kind === 'o2') {
       match.o2Codes = { 'o2-a': code(4, match), 'o2-b': code(4, match) };
       match.sabotage.fixed = { 'o2-a': false, 'o2-b': false };
@@ -553,6 +558,42 @@
     p.sabotageReadyAt = match.time + B.sabotageCooldown;
     pushEvent(match, { type: 'sabotage', kind, byId: p.id });
     return true;
+  }
+
+  /**
+   * Гермодвери запирают до doorsMaxClosed отсеков рядом с саботажником.
+   * Дверь не ломает системы: она меняет маршруты и запирает жертву в комнате.
+   */
+  function sabotageDoors(match, p, def) {
+    const candidates = ship.doors
+      .map((d) => ({ d, dist: Math.hypot(d.x + d.w / 2 - p.body.x, d.y + d.h / 2 - p.body.y) }))
+      .sort((a, b) => a.dist - b.dist)
+      .slice(0, B.doorsMaxClosed || 2);
+    if (!candidates.length) return false;
+    match.sabotage.active = 'doors';
+    match.sabotage.timer = def.time;
+    match.sabotage.fixed = {};
+    match.sabotage.doors = candidates.map((c) => c.d.id);
+    for (const id of match.sabotage.doors) ship.closedDoors[id] = true;
+    p.sabotageReadyAt = match.time + B.sabotageCooldown;
+    pushEvent(match, { type: 'sabotage', kind: 'doors', byId: p.id, doors: match.sabotage.doors.slice() });
+    return true;
+  }
+
+  /** Открыть все двери, запертые саботажем. */
+  function clearDoors(match) {
+    const ids = (match.sabotage && match.sabotage.doors) || [];
+    for (const id of ids) delete ship.closedDoors[id];
+    if (match.sabotage) match.sabotage.doors = [];
+  }
+
+  /**
+   * Двери открываются сами по таймеру. Отдельного ремонта нет: их нельзя
+   * «починить», можно только переждать или обойти — в этом и смысл.
+   */
+  function tickDoors(match) {
+    if (match.sabotage.active !== 'doors') return;
+    if (match.sabotage.timer <= 0) clearSabotage(match);
   }
 
   function code(n, match) {
@@ -574,11 +615,15 @@
     if (s.active === 'o2') {
       if (s.fixed['o2-a'] && s.fixed['o2-b']) { clearSabotage(match); return; }
     }
+    if (s.active === 'doors') tickDoors(match);
   }
 
   function clearSabotage(match) {
     if (!match.sabotage.active) return;
     const kind = match.sabotage.active;
+    // Двери нельзя оставить запертыми после завершения саботажа:
+    // иначе проход в отсек пропадает до конца матча.
+    if (kind === 'doors') clearDoors(match);
     match.sabotage.active = null;
     match.sabotage.timer = 0;
     pushEvent(match, { type: 'sabotageFixed', kind });
@@ -1394,6 +1439,7 @@
 
   /** Старт раунда: снять заставку. */
   function beginRound(match) {
+    ship.closedDoors = {};
     if (match.state !== STATE.INTRO) return false;
     setState(match, STATE.PLAY);
     pushEvent(match, { type: 'roundStart' });

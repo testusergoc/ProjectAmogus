@@ -332,6 +332,9 @@ test('клиент: ресайз окна меняет размер канвас
 function startLocalMatch(window) {
   const g = window.VP.game;
   const M = window.VP.match;
+  // Гермодвери — состояние карты, общее для всех тестов в процессе.
+  // Открываем их, иначе призрак упирается в створку и тест флакует.
+  window.VP.ship.closedDoors = {};
   g.startLocal(123);
   const S = g.state;
   S.gameActive = true;
