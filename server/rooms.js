@@ -42,6 +42,14 @@ function randomRoomName(rng) {
   return a + ' ' + b;
 }
 
+function cleanName(raw) {
+  return String(raw == null ? '' : raw)
+    .replace(/<[^>]*>/g, '')
+    .replace(/[<>\u0000-\u001f\u007f]/g, '')
+    .trim()
+    .slice(0, 14);
+}
+
 function code() {
   const U = VP.util;
   return U.makeRoomCode(U.makeRng((Math.random() * 4294967295) >>> 0));
@@ -89,7 +97,7 @@ function makeClient(conn, hello) {
   const U = VP.util;
   const rng = U.makeRng((Math.random() * 4294967295) >>> 0);
   const color = VP.data.COLORS[Math.floor(rng() * VP.data.COLORS.length)];
-  const name = String((hello && hello.name) || '').trim().slice(0, 14) || 'Гость-' + rng.int(10, 99);
+  const name = cleanName(hello && hello.name) || 'Гость-' + rng.int(10, 99);
   const client = {
     id: 'u' + (nextClientId++),
     conn,
@@ -433,7 +441,7 @@ function onConnection(conn) {
 function handleMessage(client, msg) {
   switch (msg.type) {
     case 'hello': {
-      if (msg.name) client.name = String(msg.name).trim().slice(0, 14) || client.name;
+      if (msg.name) client.name = cleanName(msg.name) || client.name;
       if (msg.colorId && VP.data.COLORS.some((c) => c.id === msg.colorId)) client.colorId = msg.colorId;
       send(client, { type: 'profile', id: client.id, name: client.name, colorId: client.colorId });
       break;
@@ -467,7 +475,7 @@ function handleMessage(client, msg) {
     }
     case 'name': {
       if (msg.name) {
-        client.name = String(msg.name).trim().slice(0, 14) || client.name;
+        client.name = cleanName(msg.name) || client.name;
         if (client.room) refreshLobby(client.room);
       }
       break;
