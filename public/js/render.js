@@ -598,7 +598,9 @@
           hexLight: shade(p.hex || '#888', 0.28),
           faceX: p.faceX || 0, faceY: p.faceY || 1,
           walkPhase: p.walkPhase || 0, moving: p.moving,
-          hat: (U.hashString(p.colorId || 'x') % 4),
+          // Шапка — косметика профиля (p.hat из снапшота). Старый хеш
+          // цвета оставлен запасным вариантом для ботов без скина.
+          hat: p.hat != null ? p.hat : (U.hashString(p.colorId || 'x') % 4),
           alpha,
           glowing: view.youAreImpostor && p.role === 'impostor' && !isMe && view.state === 'end',
         });

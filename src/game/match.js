@@ -586,6 +586,7 @@
     if (kind === 'lights') match.sabotage.fixed = { lights: false };
     if (kind === 'comms') match.sabotage.fixed = { comms: false };
     p.sabotageReadyAt = match.time + B.sabotageCooldown;
+    p.stats.sabotages = (p.stats.sabotages || 0) + 1;
     pushEvent(match, { type: 'sabotage', kind, byId: p.id });
     return true;
   }
@@ -605,6 +606,7 @@
     match.sabotage.fixed = {};
     match.sabotage.doors = candidates.map((c) => c.d.id);
     p.sabotageReadyAt = match.time + B.sabotageCooldown;
+    p.stats.sabotages = (p.stats.sabotages || 0) + 1;
     pushEvent(match, { type: 'sabotage', kind: 'doors', byId: p.id, doors: match.sabotage.doors.slice() });
     return true;
   }
@@ -858,6 +860,15 @@
     m.votes[voterId] = targetId || 'skip';
     voter.deadVoted = true;
     voter.stats.votes = (voter.stats.votes || 0) + 1;
+    // Улика для рангов: голос «в саботажника» или «в своего». Считаем здесь,
+    // пока роли под рукой, а не после матча по разобранному собранию.
+    if (targetId) {
+      const target = getPlayer(match, targetId);
+      if (target) {
+        if (target.isImpostor) voter.stats.rightVotes = (voter.stats.rightVotes || 0) + 1;
+        else voter.stats.wrongVotes = (voter.stats.wrongVotes || 0) + 1;
+      }
+    }
     if (voter.alive) m.votedCount++;
     pushEvent(match, { type: 'vote', voterId, targetId: targetId || 'skip' });
     return true;

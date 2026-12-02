@@ -12,7 +12,7 @@
   let reconnectAttempts = 0;
   let manualClose = false;
   let pending = [];
-  let profile = { name: '', colorId: null };
+  let profile = { name: '', colorId: null, rank: null };
   let reconnectTimer = 0;
 
   function emit(type, data) {
@@ -37,7 +37,12 @@
       connected = true;
       reconnectAttempts = 0;
       emit('connected');
-      if (profile.name) send({ type: 'hello', name: profile.name, colorId: profile.colorId });
+      if (profile.name) {
+        const msg = { type: 'hello', name: profile.name, colorId: profile.colorId };
+        // Прогресс уходит вместе с приветствием: сервер сам его валидирует.
+        if (profile.rank) msg.rank = profile.rank;
+        send(msg);
+      }
       for (const m of pending) send(m);
       pending = [];
     };
@@ -83,10 +88,19 @@
     };
   }
 
-  function setProfile(name, colorId) {
+  /**
+   * Профиль для сервера. rank — необязательный прогресс (очки, победы, скин);
+   * его валидирует сервер, поэтому отправляем как есть.
+   */
+  function setProfile(name, colorId, rank) {
     profile.name = name;
     profile.colorId = colorId;
-    if (connected) send({ type: 'hello', name, colorId });
+    if (rank !== undefined) profile.rank = rank;
+    if (connected) {
+      const msg = { type: 'hello', name, colorId };
+      if (profile.rank) msg.rank = profile.rank;
+      send(msg);
+    }
   }
 
   function close() {

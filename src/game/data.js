@@ -63,6 +63,17 @@
     },
   };
 
+  // Названия уровней для профиля: их видят игроки в меню.
+  // Индекс — ((уровень - 1) / 4), последний остаётся навсегда.
+  const RANKS = [
+    'НОВОБРАНЕЦ', 'СТАЖЁР', 'МАТРОС', 'БОРТИНЖЕНЕР', 'ШТУРМАН',
+    'СТАРПОМ', 'КАПИТАН', 'ЛЕГЕНДА «ГЕЛИОС-7»',
+  ];
+  function rankName(level) {
+    const i = Math.min(RANKS.length - 1, Math.floor((Math.max(1, level) - 1) / 4));
+    return RANKS[i];
+  }
+
   const BALANCE = {
     crewSpeed: 156,
     impostorSpeed: 168,
@@ -187,5 +198,5 @@
     vent: ['Шум из вентиляции...', 'Что-то шевельнулось в решётке'],
   };
 
-  VP.data = { COLORS, BOT_NAMES, ROLE, ROLE_INFO, GHOST_RULES, BALANCE, SABOTAGES, TASK_META, TIPS, QUOTES };
+  VP.data = { COLORS, BOT_NAMES, ROLE, ROLE_INFO, GHOST_RULES, RANKS, rankName, BALANCE, SABOTAGES, TASK_META, TIPS, QUOTES };
 })(typeof window !== 'undefined' ? window : globalThis);

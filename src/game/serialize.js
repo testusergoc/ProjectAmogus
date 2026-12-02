@@ -35,6 +35,8 @@
       corpseX: p.alive || p.corpseX == null ? null : Math.round(p.corpseX),
       corpseY: p.alive || p.corpseY == null ? null : Math.round(p.corpseY),
       killedAt: p.alive ? null : p.killedAt,
+      // Косметика: шапка куплена по уровню и видна всем. На логику не влияет.
+      hat: p.hat == null ? 0 : p.hat,
       bot: !!p.bot,
       disconnected: !!p.disconnected,
       ejected: !!p.ejected,
