@@ -350,3 +350,20 @@ test('мёртвый не чинит саботаж и не выполняет �
   assert.strictEqual(M.action(m, crew.id, { type: 'o2Solve', pointId: 'o2-a', code: '1234' }).ok, false);
   assert.strictEqual(m.sabotage.active, 'o2', 'мёртвый не починил кислород');
 });
+
+test('не проголосовавшие считаются пропуском', () => {
+  const m = play(make(30), 3);
+  M.startMeeting(m, { kind: 'emergency', starterId: null });
+  m.meeting.phase = 'vote';
+  const alive = m.players.filter((p) => p.alive);
+  const [voterA, voterB, target] = alive;
+
+  assert.strictEqual(M.castVote(m, voterA.id, target.id), true);
+  assert.strictEqual(M.castVote(m, voterB.id, target.id), true);
+  M.resolveVotes(m);
+
+  assert.strictEqual(m.meeting.result.tally[target.id], 2);
+  assert.strictEqual(m.meeting.result.skip, alive.length - 2, 'остальные — пропуск');
+  assert.strictEqual(m.meeting.result.ejected, null, '2 голоса не перевешивают 5 пропусков');
+  assert.strictEqual(m.meeting.votedCount, alive.length, 'пропуска учтены в votedCount');
+});
