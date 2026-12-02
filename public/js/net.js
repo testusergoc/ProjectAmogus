@@ -49,7 +49,8 @@
       if (manualClose) return;
       reconnectAttempts++;
       if (reconnectAttempts > 6) { emit('offline'); return; }
-      setTimeout(connect, Math.min(6000, 600 * reconnectAttempts));
+      const delay = Math.min(8000, 400 * reconnectAttempts * reconnectAttempts);
+      setTimeout(connect, delay);
     };
     socket.onerror = () => { /* onclose обработает */ };
   }
