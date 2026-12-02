@@ -1262,6 +1262,6 @@
     castVote, useEmergency, startMeeting, resolveVotes,
     setReactorPad, fixLights, solveO2, enterO2,
     SABOTAGES: VP.data.SABOTAGES,
-    setHost, beginRound, serializeFor, eventsSplice, pushEvent, setState,
+    setHost, beginRound, serializeFor, eventsSplice, pushEvent, setState, endGame,
   };
 })(typeof window !== 'undefined' ? window : globalThis);
