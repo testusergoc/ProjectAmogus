@@ -334,7 +334,7 @@
     if (match.sabotage.active === 'o2' && match.sabotage.timer <= 0) return endGame(match, 'impostor', 'o2');
     if (impsAlive === 0) return endGame(match, 'crew', 'kills');
     if (crewAlive === 0) return endGame(match, 'impostor', 'wiped');
-    if (impsAlive >= crewAlive && crewAlive > 0 && match.players.filter((p) => p.alive).length > 3) {
+    if (impsAlive >= crewAlive && crewAlive > 0 && match.players.filter((p) => p.alive).length > 1) {
       return endGame(match, 'impostor', 'majority');
     }
     if (match.roundTimer <= 0) return endGame(match, 'crew', 'time');
@@ -562,6 +562,15 @@
       if (p.venting) exitVent(match, p);
     }
     if (match.sabotage.active === 'lights') clearSabotage(match);
+    // Очищаем подозрения ботов для честного голоса.
+    for (const p of match.players) {
+      p.ai.suspectId = null;
+      p.ai.sawVent = false;
+      p.ai.sawVentRoom = null;
+      p.ai.reportTargetId = null;
+      p.ai.reportAt = 0;
+    }
+    
     const votes = {};
     if (info.kind === 'report' && info.victimId) {
       const victim = getPlayer(match, info.victimId);
