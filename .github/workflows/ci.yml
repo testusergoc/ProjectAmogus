@@ -24,7 +24,9 @@ jobs:
             node --check "$f" || { echo "::error file=$f::Синтаксическая ошибка"; fail=1; }
           done < <(find src public/js server tools tests -name '*.js' -type f)
           exit $fail
-      - name: Юнит-тесты
+      - name: jsdom для UI-тестов (только dev, рантайм без зависимостей)
+        run: npm i --no-save --no-audit --no-fund jsdom
+      - name: Юнит- и интеграционные тесты
         run: node --test tests/*.test.js
       - name: Проверка загрузки сервера
         run: |
