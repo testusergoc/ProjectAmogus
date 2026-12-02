@@ -426,3 +426,67 @@ test('клиент: чат собрания не пускает мёртвых �
   assert.strictEqual(last.text.length, 140, 'длина как на сервере — 140 символов');
   assert.strictEqual(match.meeting.chat.length, before + 1, 'пустые и чужие не добавились');
 });
+
+test('клиент: в онлайне чат собрания накапливает все реплики, а не последнюю', { skip: !JSDOM && 'jsdom не установлен' }, async (t) => {
+  const { window, errors } = bootClient(t);
+  assert.deepStrictEqual(errors, []);
+  // boot() запускается по DOMContentLoaded, а он в jsdom приходит асинхронно.
+  // Без ожидания обработчик net.on('chat') из initNet() ещё не подписан.
+  if (window.document.readyState === 'loading') {
+    await new Promise((resolve) => window.document.addEventListener('DOMContentLoaded', resolve, { once: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+  const g = window.VP.game;
+  const ui = g.ui;
+  const doc = window.document;
+  ui.localId = 'me';
+  ui.screen = 'game';
+  g.state.mode = 'online';
+
+  const meeting = () => ({
+    kind: 'emergency',
+    phase: 'discuss',
+    timeLeft: 4,
+    chat: [],
+    youId: 'me',
+    youAlive: true,
+    all: [
+      { id: 'me', name: 'Я', alive: true, colorId: 'red' },
+      { id: 'p2', name: 'Вера', alive: true, colorId: 'blue' },
+      { id: 'p3', name: 'Даша', alive: true, colorId: 'pink' },
+    ],
+  });
+  ui.showMeeting(meeting());
+  assert.ok(ui.meetingData, 'окно собрания открыто');
+
+  // Настоящий путь сообщения: сокет -> net.onmessage -> emit -> обработчик в main.js.
+  // Подменяем только транспорт, обработчик клиента остаётся боевым.
+  window.WebSocket = function () {
+    // Простой объект с полями: net.js присваивает onopen/onmessage/onclose напрямую.
+    return { send() {}, close() {}, addEventListener() {}, readyState: 1, onopen: null, onmessage: null, onclose: null };
+  };
+  window.VP.net.connect('Я');
+  const deliver = (fromId, name, text) => {
+    const sock = window.VP.net.__testSocket && window.VP.net.__testSocket();
+    assert.ok(sock, 'сокет создан');
+    sock.onmessage({ data: JSON.stringify({ type: 'chat', fromId, name, text }) });
+  };
+  deliver('p2', 'Вера', 'видел его у реактора');
+  deliver('p3', 'Даша', 'согласна');
+  deliver('p2', 'Вера', 'голосуем');
+
+  const shown = () => doc.getElementById('meetingChat').textContent;
+  assert.ok(shown().includes('видел его у реактора'), 'первая реплика осталась');
+  assert.ok(shown().includes('согласна'), 'вторая реплика осталась');
+  assert.ok(shown().includes('голосуем'), 'третья реплика на месте');
+  assert.strictEqual(ui.meetingData.chat.length, 3, 'все три реплики в данных собрания');
+
+  // Смена фазы приходит снапшотом с тем же чатом — текст не должен исчезнуть.
+  ui.updateMeetingPhase({ ...meeting(), phase: 'vote', timeLeft: 30 });
+  assert.ok(shown().includes('видел его у реактора'), 'после смены фазы чат сохранён');
+  assert.ok(shown().includes('голосуем'), 'после смены фазы чат сохранён целиком');
+
+  // Снапшот без чата тоже не должен стирать окно.
+  ui.updateMeetingPhase({ ...meeting(), phase: 'vote', timeLeft: 25, chat: [] });
+  assert.ok(shown().includes('согласна'), 'пустой чат в снапшоте не стирает историю');
+});
