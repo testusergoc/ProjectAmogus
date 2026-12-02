@@ -160,8 +160,8 @@ test('клиент: мёртвый зритель не голосует и не 
     kind: 'emergency', phase: 'vote', timeLeft: 10, discussLeft: 0, chat: [],
     votedCount: 0, tally: {}, myVote: null, youId: 'me', youAlive: false,
     alive: ['p2'],
+    // Список all намеренно без зрителя: HUD должен опереться на youAlive.
     all: [
-      { id: 'me', name: 'Я', alive: false, colorId: 'red' },
       { id: 'p2', name: 'Второй', alive: true, colorId: 'blue' },
     ],
   });

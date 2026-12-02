@@ -1047,16 +1047,25 @@
 
     meetingSelf(m) {
       const id = (m && m.youId) || this.localId;
-      return ((m && m.all) || []).find((p) => p.id === id) || null;
+      const found = ((m && m.all) || []).find((p) => p.id === id);
+      if (found) return found;
+      if (m && m.youAlive != null) return { id, alive: !!m.youAlive };
+      return null;
     }
 
     restoreMyVote(m) {
       if (!m || m.myVote == null) return;
       const vote = m.myVote;
       this.voteTarget = vote;
-      for (const card of $('voteGrid').children) card.classList.toggle('selected', card.dataset.pid === vote);
+      for (const card of $('voteGrid').children) {
+        card.classList.toggle('selected', vote !== 'skip' && card.dataset.pid === vote);
+      }
       $('btnSkip').classList.toggle('selected', vote === 'skip');
-      const label = vote === 'skip' ? 'ПРОПУСК' : (this.nameOf(vote) || 'игрок');
+      if (vote === 'skip') {
+        $('voteNote').textContent = 'Ваш голос: ПРОПУСК';
+        return;
+      }
+      const label = this.nameOf(vote) || 'игрок';
       $('voteNote').textContent = 'Ваш голос: ' + label;
     }
 
