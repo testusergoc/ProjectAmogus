@@ -43,6 +43,7 @@ node tools/forgeforge.js --providers # доступные LLM-провайдер
 - Имена игроков очищаются на сервере (`cleanName`) и экранируются при выводе в HTML; не вставлять `p.name` в `innerHTML` без `escapeHtml`.
 - Meeting-снапшот содержит `youId` и `youAlive`; HUD восстанавливает `myVote` и не даёт мёртвому голосовать/писать в чат собрания.
 - `buildSnapshot` отдаёт `result` (`winner`/`reason`); экран итогов без `gameOver` восстанавливается по нему, а `reveal` уходит до `gameOver`.
+- Победа по заданиям считается только по живым членам экипажа: `countTasksDone`/`countTasksTotal` не учитывают мёртвых и саботажников.
 - Онлайн-клиенту не нужен `seed`: роли и задания назначает сервер.
 - Новые события ядра нужно и обработать в `handleEvent` (`server/rooms.js`), и добавить case в `processOnlineEvents` (`public/js/main.js`), иначе они потеряются.
 - `meeting` передаётся в снапшоте; клиент показывает его через `showOnlineMeeting`.
