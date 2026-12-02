@@ -1095,7 +1095,13 @@
     }
 
     updateMeetingPhase(m) {
+      const prevChat = (this.meetingData && this.meetingData.chat) || [];
       this.meetingData = m;
+      // Чат живёт отдельно от фазы: снапшот/событие приносят новый объект
+      // собрания с тем же чатом, и без перерисовки реплики, пришедшие
+      // между кадрами, пропадали из окна (в онлайне — все, кроме последней).
+      if (!Array.isArray(m.chat) || !m.chat.length) m.chat = prevChat;
+      if (m.chat !== prevChat) this.renderMeetingChat(m.chat);
       const phase = m.phase;
       const me = this.meetingSelf(m);
       const canVote = !me || me.alive;

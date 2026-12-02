@@ -97,7 +97,10 @@
       VP.net.send({ type: 'settings', [key]: val });
     },
     onChat: (text) => {
-      if (S.mode === 'online') { VP.net.send({ type: 'chat', text }); return; }
+      if (S.mode === 'online') {
+        VP.net.send({ type: 'chat', text });
+        return;
+      }
       // Локальная игра: собрание ведёт ядро матча, сервера нет —
       // раньше реплика падала только в закадровый лог, и в окне
       // собрания её не было видно ни игроку, ни ботам.
@@ -291,7 +294,14 @@
         S.onlineLobby.chat = (S.onlineLobby.chat || []).concat([{ fromId: m.fromId, name: m.name, text: m.text }]);
         ui.renderLobbyChat(S.onlineLobby.chat);
       }
-      if (ui.meetingData) ui.renderMeetingChat((ui.meetingData.chat || []).concat([{ fromId: m.fromId, text: m.text, name: m.name }]));
+      if (ui.meetingData) {
+        // Дополняем данные собрания, а не только разметку: каждый следующий
+        // вызов renderMeetingChat строит список из meetingData.chat, поэтому
+        // раньше в окне оставалась лишь последняя реплика.
+        const list = ui.meetingData.chat || (ui.meetingData.chat = []);
+        list.push({ fromId: m.fromId, text: m.text, name: m.name });
+        ui.renderMeetingChat(list);
+      }
     });
     net.on('backToLobby', () => {
       S.gameActive = false;

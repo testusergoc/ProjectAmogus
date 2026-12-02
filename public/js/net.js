@@ -100,5 +100,7 @@
     connect, send, on, setProfile, close,
     get connected() { return connected; },
     get profile() { return profile; },
+    // Для тестов: доступ к текущему сокету, чтобы прогнать боевой onmessage.
+    __testSocket: () => socket,
   };
 })(typeof window !== 'undefined' ? window : globalThis);
