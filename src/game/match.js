@@ -1127,6 +1127,11 @@
   /* --- Импостер: охота --- */
   function botImpostorIdle(match, p, dt) {
     const ai = p.ai;
+    // Иногда прикидываем задачу, чтобы не выглядеть слишком агрессивно.
+    if (match.rng.chance(0.01) && !ai.killTarget) {
+      ai.mode = 'fixLights';
+      ai.lightsStarted = match.time;
+    }
     // Выбираем жертву раз в пару секунд.
     if (match.time > ai.nextThink) {
       ai.nextThink = match.time + 1.6;
