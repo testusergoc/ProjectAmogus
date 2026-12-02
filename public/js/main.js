@@ -625,14 +625,20 @@
       majority: 'Саботажников стало больше экипажа.',
     };
     const reason = ev.reason || '';
+    const revealed = ev.reveal && Array.isArray(ev.reveal.players) ? ev.reveal.players : null;
+    const players = (revealed || (S.snap && S.snap.players) || []).map((p) => ({
+      id: p.id, name: p.name, colorId: p.colorId, role: p.role, alive: p.alive,
+    }));
     ui.showEnd({
       win,
       title: (win ? 'ПОБЕДА · ' : 'ПОРАЖЕНИЕ · ') + (titles[reason] || 'Конец раунда'),
-      desc: descs[reason] || 'Раунд завершён.',
-      players: (S.snap && S.snap.players || []).map((p) => ({ id: p.id, name: p.name, colorId: p.colorId, role: p.role, alive: p.alive })),
+      desc: ev.fallback
+        ? 'Связь с сервером прервалась до финального сигнала — итог восстановлен по снапшоту.'
+        : (descs[reason] || 'Раунд завершён.'),
+      players,
       stats: {
         'Заданий': ((S.snap && S.snap.tasksDone) || 0) + '/' + ((S.snap && S.snap.tasksTotal) || 0),
-        'Саботажников': (S.snap && S.snap.players || []).filter((p) => p.role === 'impostor').length,
+        'Саботажников': players.filter((p) => p.role === 'impostor').length,
       },
       canAgain: false,
     });
@@ -640,27 +646,11 @@
   }
 
   function showEndFromSnap() {
-    // Запасной путь: событие gameOver потерялось, но состояние уже 'end'.
-    // Без этого экран итогов не появлялся бы до перезагрузки.
+    // Запасной путь: gameOver потерялся, но сервер уже прислал итог в снапшоте.
     if (ui.endShownReal) return;
     const snap = S.snap;
-    if (!snap || snap.state !== 'end') return;
-    const players = (snap.players || []).map((p) => ({
-      id: p.id, name: p.name, colorId: p.colorId, role: p.role, alive: p.alive,
-    }));
-    const impostors = players.filter((p) => p.role === 'impostor').length;
-    const crewWon = impostors === 0;
-    ui.showEnd({
-      win: S.isImpostor ? !crewWon : crewWon,
-      title: 'РАУНД ЗАВЕРШЁН',
-      desc: 'Связь с сервером прервалась до финального сигнала — итог восстановлен по снапшоту.',
-      players,
-      stats: {
-        'Заданий': (snap.tasksDone || 0) + '/' + (snap.tasksTotal || 0),
-        'Саботажников': impostors,
-      },
-      canAgain: false,
-    });
+    if (!snap || snap.state !== 'end' || !snap.result) return;
+    showEnd({ winner: snap.result.winner, reason: snap.result.reason, fallback: true });
   }
 
   /* =========================================================
@@ -1260,7 +1250,7 @@
   VP.game = {
     get state() { return S; },
     startLocal, localAction, handleHudAction, buildView, computeCanDo, openTaskByPoint,
-    renderer, ui,
+    showEnd, showEndFromSnap, renderer, ui,
   };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);

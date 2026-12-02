@@ -96,6 +96,7 @@
       players: match.players.map((p) => serializePlayer(p, match, viewer, showAll)),
       sabotage: serializeSabotage(match),
       impostorIds: showAll ? match.impostorIds.slice() : [],
+      result: match.result ? { winner: match.result.winner, reason: match.result.reason } : null,
       meeting: serializeMeeting(match, viewerId),
     };
   }
