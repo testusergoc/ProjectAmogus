@@ -157,3 +157,13 @@ test('мёртвые не могут писать в чат матча', () => {
   T.handleMessage(aliveClient, { type: 'chat', text: 'alive' });
   assert.strictEqual(match.meeting.chat.length, 1, 'живой пишет в чат собрания');
 });
+
+test('имена очищаются от HTML и управляющих символов', () => {
+  const client = fakeClient('u1', 'Гость');
+  T.handleMessage(client, { type: 'hello', name: '<b>Вад</b>\u0007' });
+  assert.strictEqual(client.name, 'Вад');
+
+  T.handleMessage(client, { type: 'name', name: '<img src=x>' + 'A'.repeat(30) });
+  assert.strictEqual(client.name, 'A'.repeat(14));
+  assert.ok(!/[<>]/.test(client.name), 'в имени нет HTML-тегов');
+});
