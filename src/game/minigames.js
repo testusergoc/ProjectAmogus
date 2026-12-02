@@ -291,6 +291,28 @@
     simon: createSimon,
   };
 
+  function createCleaning(rng) {
+    const spots = [];
+    const cs = rng.shuffle([0, 1, 2, 3, 4, 5, 6, 7, 8, 9].slice(0, 6));
+    for (const i of cs) {
+      spots.push({ x: 80 + rng.range(30, 220), y: 80 + rng.range(30, 180), cleaned: false });
+    }
+    return {
+      type: 'cleaning',
+      title: 'Уборка',
+      hint: 'Скрабите грязные пятна',
+      solved: false, t: 0,
+      spots,
+      update(dt) { this.t += dt; },
+      toggle(x, y) {
+        for (const s of this.spots) {
+          if (!s.cleaned && Math.hypot(x - s.x, y - s.y) < 22) { s.cleaned = true; return true; }
+        }
+        return false;
+      },
+    };
+  }
+
   function create(type, rng) {
     const f = FACTORY[type] || createWires;
     return f(rng || U.makeRng(Date.now() & 0xffff));
@@ -304,6 +326,7 @@
       case 'hold': return rng.range(3, 4.5);
       case 'asteroids': return rng.range(4, 6);
       case 'simon': return rng.range(5, 7.5);
+      case 'cleaning': return rng.range(2, 4);
       default: return 5;
     }
   }
