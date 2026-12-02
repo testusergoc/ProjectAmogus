@@ -516,14 +516,15 @@
 
   /** Удержание реакторной панели: p держит панель index. */
   function setReactorPad(match, p, index, holding) {
-    if (match.sabotage.active !== 'reactor' || !p.alive) return;
-    if (index !== 0 && index !== 1) return;
+    if (match.sabotage.active !== 'reactor' || !p.alive) return false;
+    if (index !== 0 && index !== 1) return false;
     const pad = ship.reactorPads[index];
     const near = Math.hypot(pad.x - p.body.x, pad.y - p.body.y) < 60;
     match.sabotage.pads[index] = !!(holding && near);
     if (match.sabotage.pads[0] && match.sabotage.pads[1]) {
       clearSabotage(match);
     }
+    return true;
   }
 
   function enterO2(match, p, pointId) {
@@ -748,7 +749,7 @@
       case 'fixLights': return { ok: fixLights(match, p) };
       case 'o2Open': return { ok: enterO2(match, p, act.pointId) };
       case 'o2Solve': return { ok: solveO2(match, p, act.pointId, act.code) };
-      case 'reactorPad': setReactorPad(match, p, act.index, act.holding); return { ok: true };
+      case 'reactorPad': return { ok: setReactorPad(match, p, act.index, act.holding) };
       case 'emergency': return { ok: useEmergency(match, p) };
       case 'vote': return { ok: castVote(match, playerId, act.targetId) };
       case 'taskComplete': return { ok: completeTask(match, p, act.uid) };
