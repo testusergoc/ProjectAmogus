@@ -15,6 +15,10 @@ const { spawn } = require('child_process');
 
 const ROOT = path.join(__dirname, '..');
 const PORT = 8094;
+// Глобальный WebSocket появился только в Node 22. На 18/20 тест честно
+// пропускается — серверный код всё равно проверяется в tests/rooms.test.js.
+const HAS_WS = typeof WebSocket === 'function';
+const SKIP = HAS_WS ? false : 'нужен глобальный WebSocket (Node >= 22)';
 const URL = 'http://127.0.0.1:' + PORT;
 
 function get(p) {
@@ -53,7 +57,7 @@ function connect() {
 function send(ws, obj) { ws.send(JSON.stringify(obj)); }
 function close(ws) { try { ws.close(); } catch (e) { /* уже закрыт */ } }
 
-test('онлайн: лобби, старт матча и приватность снапшотов', async (t) => {
+test('онлайн: лобби, старт матча и приватность снапшотов', { skip: SKIP }, async (t) => {
   const proc = spawn(process.execPath, ['server/index.js'], {
     cwd: ROOT,
     env: Object.assign({}, process.env, { PORT: String(PORT) }),
@@ -142,7 +146,7 @@ test('онлайн: лобби, старт матча и приватность 
   await waitFor(host, 'snap');
 });
 
-test('онлайн: неверный код комнаты даёт ошибку, а не падение', async (t) => {
+test('онлайн: неверный код комнаты даёт ошибку, а не падение', { skip: SKIP }, async (t) => {
   const proc = spawn(process.execPath, ['server/index.js'], {
     cwd: ROOT,
     env: Object.assign({}, process.env, { PORT: String(PORT + 1) }),
