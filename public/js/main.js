@@ -210,7 +210,24 @@
       ui.setConnStatus('● онлайн: соединение активно', 'ok');
       net.setProfile(S.myName, S.myColorId);
     });
-    net.on('disconnected', () => ui.setConnStatus('● соединение потеряно, переподключение…', 'bad'));
+    net.on('disconnected', () => {
+      ui.setConnStatus('● соединение потеряно, переподключение…', 'bad');
+      // Сервер при обрыве убирает клиента из комнаты и помечает его
+      // «выпавшим». Без сброса после переподключения игрок остаётся на
+      // экране матча, но его уже нет в комнате: действия молча отбрасываются.
+      if (S.mode === 'online') {
+        S.mode = null;
+        S.gameActive = false;
+        S.onlineLobby = null;
+        S.isHost = false;
+        S.match = null;
+        S.snap = null;
+        ui.hideMeeting();
+        ui.hideEnd();
+        if (ui.screen === 'game' || ui.screen === 'lobby') ui.showScreen('menu');
+        ui.toast('Связь с сервером потеряна. Переподключение…', 'bad', 4200);
+      }
+    });
     net.on('offline', () => ui.setConnStatus('● нет связи с сервером. Доступна локальная игра.', 'bad'));
     net.on('hello', () => net.setProfile(S.myName, S.myColorId));
     net.on('profile', (m) => {
