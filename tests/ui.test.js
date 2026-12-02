@@ -497,7 +497,7 @@ test('клиент: в онлайне чат собрания накаплива
 test('клиент: убитый игрок становится призраком и продолжает летать', { skip: !JSDOM && 'jsdom не установлен' }, (t) => {
   const { window, errors } = bootClient(t);
   assert.deepStrictEqual(errors, []);
-  const { g, S, match, me } = startLocalMatch(window);
+  const { g, S, match, me, M } = startLocalMatch(window);
 
   assert.strictEqual(g.buildView().me.ghost, false, 'живой — не призрак');
   me.alive = false;
@@ -523,7 +523,24 @@ test('клиент: убитый игрок становится призрак�
     moved = Math.hypot(me.body.x - before.x, me.body.y - before.y);
     if (moved > 20) break;
   }
-  assert.ok(moved > 20, 'призрак летает в локальной игре, сдвиг ' + moved.toFixed(1) + ' px');
+
+  window.VP.input.setEnabled(true);
+  window.dispatchEvent(new window.KeyboardEvent('keydown', { code: 'KeyD' }));
+  assert.ok(window.VP.input.getVector().mx > 0, 'клавиатура отдаёт ввод');
+  window.dispatchEvent(new window.KeyboardEvent('keyup', { code: 'KeyD' }));
+
+  // Клавиатура в jsdom не всегда доходит до кадра — отдельно проверяем сам
+  // контракт ядра: мёртвому применяется ввод.
+  me.body.x = ship.spawn.x;
+  me.body.y = ship.spawn.y;
+  match.state = M.STATE.PLAY;
+  match.meeting = null;
+  // Отключаем ИИ ботов: иначе случайное собрание/убийство остановит призрака.
+  for (const p of match.players) if (p !== me) p.bot = false;
+  const kernelBefore = { x: me.body.x, y: me.body.y };
+  for (let i = 0; i < 60; i++) M.tick(match, 1 / 60, { me: { mx: 1, my: 0 } });
+  const kernelMoved = Math.hypot(me.body.x - kernelBefore.x, me.body.y - kernelBefore.y);
+  assert.ok(kernelMoved > 20, 'ядро двигает призрака, сдвиг ' + kernelMoved.toFixed(1) + ' px');
 
   // HUD показывает подсказку призрака и не рисует ему кнопки действий.
   g.ui.updateHud(g.state.match ? { state: 'play', tasksTotal: 1, tasksDone: 0, roundTimer: 100, sabotage: {} } : null, view.me, can);

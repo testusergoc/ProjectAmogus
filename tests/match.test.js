@@ -84,9 +84,13 @@ test('убийство: саботажник убивает жертву вбл�
 test('убийство на расстоянии невозможно', () => {
   const m = play(make(15), 3);
   const imp = m.players.find((p) => p.isImpostor);
-  const victim = m.players.find((p) => !p.isImpostor);
   imp.killReadyAt = 0;
-  victim.body.x = imp.body.x + 400;
+  // Убираем весь экипаж: иначе другой член экипажа может оказаться рядом.
+  for (const p of m.players) {
+    if (p === imp || p.isImpostor) continue;
+    p.body.x = imp.body.x + 400;
+    p.body.y = imp.body.y + 400;
+  }
   const res = M.action(m, imp.id, { type: 'kill' });
   assert.strictEqual(res.ok, false);
 });
@@ -916,8 +920,11 @@ test('матч: саботаж дверей запирает ближайшие 
     VP.ship.doors.find((d) => d.id === id).y + 25,
   ), 'дверь ' + id + ' действительно блокирует проём');
 
-  // Через doorsTime секунд проход освобождается сам.
-  const steps = Math.round(VP.data.BALANCE.doorsTime * 60) + 30;
+  // Через doorsTime секунд проход освобождается сам. Ботов останавливаем,
+  // но не убиваем: иначе матч закончится по «ноль экипажа»/«ноль импостеров»
+  // и таймер саботажа просто перестанет тикать.
+  for (const p of m.players) if (p.bot) p.bot = false;
+  const steps = Math.round(VP.data.BALANCE.doorsTime * 60) + 60;
   for (let i = 0; i < steps && m.sabotage.active; i++) M.tick(m, M.DT, {});
   assert.strictEqual(m.sabotage.active, null, 'саботаж завершился');
   assert.strictEqual(Object.keys(VP.ship.closedDoors).length, 0, 'двери открыты');
@@ -981,4 +988,36 @@ test('матч: призрак проходит сквозь запертую г
   for (let i = 0; i < 40; i++) M.tick(m, M.DT, { [me.id]: { mx: 1, my: 0 } });
   assert.ok(me.body.x - before > door.w + 10, 'бесплотный проходит сквозь створку');
   VP.ship.closedDoors = {};
+});
+
+test('tryMove: нулевое смещение по оси не возвращает true без движения', () => {
+  const r = VP.data.BALANCE.playerRadius;
+  const room = VP.ship.rooms.find((rr) => rr.id === 'cafeteria');
+  let x = room.x + 40, y = room.y + 40;
+  while (!VP.ship.isFree(x, y, r)) { x += 4; if (x > room.x + room.w - 40) { x = room.x + 40; y += 4; } }
+  const body = { x, y };
+  assert.strictEqual(M.tryMove(body, 9999, 0, r), false, 'заблокированное движение не успешно');
+  assert.ok(Math.abs(body.x - x) <= 1, 'тело не уехало далеко');
+  assert.strictEqual(body.y, y, 'ось Y не двигалась при dy=0');
+});
+
+test('1 саботажник против 1 члена экипажа — победа саботажника', () => {
+  const m = M.createMatch({ seed: 41, bots: 2, impostors: 1 });
+  M.beginRound(m);
+  m.state = M.STATE.PLAY;
+  assert.strictEqual(m.players.length, 2);
+  assert.strictEqual(m.players.filter((p) => p.isImpostor).length, 1);
+  M.tick(m, M.DT, {});
+  assert.strictEqual(m.state, M.STATE.END, 'матч завершён');
+  assert.strictEqual(m.result.winner, 'impostor', 'саботажник победил');
+});
+
+test('один голос не изгоняет: минимум два голоса', () => {
+  const m = M.createMatch({ seed: 42, bots: 4, impostors: 1 });
+  M.startMeeting(m, { kind: 'emergency', starterId: null });
+  m.meeting.phase = 'vote';
+  const alive = m.players.filter((p) => p.alive);
+  assert.strictEqual(M.castVote(m, alive[0].id, alive[1].id), true);
+  M.resolveVotes(m);
+  assert.strictEqual(m.meeting.result.ejected, null, 'один голос не изгоняет');
 });
