@@ -266,6 +266,8 @@
         ventExit: 'Выйти из вентиляции не удалось',
         ventNext: 'Другой вентиляции нет',
         ventPrev: 'Другой вентиляции нет',
+        sabotage: 'Саботаж недоступен: кулдаун или другая система уже сломана',
+        fixLights: 'Свет чинится только у электрощита',
       };
       ui.toast(reasons[m.action] || 'Действие недоступно', 'warn', 1800);
     });
@@ -1257,6 +1259,21 @@
     ui.showScreen('menu');
     initNet();
     bindKeys();
+    // Без этого канвас оставался стартового размера: на телефоне поворот
+    // экрана давал обрезанную карту и джойстик не там, где палец.
+    let resizeTimer = 0;
+    root.addEventListener('resize', () => {
+      // На мобильных resize приходит пачкой при скрытии адресной строки.
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => {
+        renderer.resize();
+        if (ui.screen === 'game') updateCameraZoom(1);
+      }, 80);
+    });
+    root.addEventListener('orientationchange', () => {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => renderer.resize(), 150);
+    });
     // Первый клик разблокирует аудио
     const once = () => {
       VP.audio.unlock();
