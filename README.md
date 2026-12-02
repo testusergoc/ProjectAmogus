@@ -93,7 +93,7 @@ src/game/serialize.js     снапшоты для сети
 public/                   клиент: Canvas-рендер, HUD, звук, ввод, сеть
 server/                   HTTP + свой WebSocket + комнаты
 tools/forge*/             ИИ-агенты: панель, CLI, песочница, провайдеры
-tests/                    76 тестов на node:test
+tests/                    79 тестов на node:test
 .github/workflows/ci.yml  синтаксис + тесты + smoke-тест фабрики
 ```
 

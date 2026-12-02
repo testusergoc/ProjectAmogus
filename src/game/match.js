@@ -207,9 +207,17 @@
     match.stats.tasksTotal = countTasksTotal(match);
   }
 
+  /**
+   * Задания, которые ещё можно выполнить: задания мёртвых и вышедших
+   * не должны держать счётчик открытым, иначе победа по заданиям
+   * становится недостижимой после первых убийств.
+   */
   function countTasksTotal(match) {
     let total = 0;
-    for (const p of match.players) total += p.tasks.length;
+    for (const p of match.players) {
+      if (p.isImpostor || !p.alive) continue;
+      total += p.tasks.length;
+    }
     return total;
   }
 
@@ -394,7 +402,8 @@
   function nearestCorpse(match, p) {
     let best = null, bestD = Infinity;
     for (const q of match.players) {
-      if (q.alive || q.reported) continue;
+      // Вышедший из игры — не труп: иначе по нему можно созвать собрание.
+      if (q.alive || q.reported || q.disconnected) continue;
       const d = Math.hypot(q.corpseX - p.body.x, q.corpseY - p.body.y);
       if (d < B.reportDistance && d < bestD) { best = q; bestD = d; }
     }

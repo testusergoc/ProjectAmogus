@@ -367,3 +367,73 @@ test('не проголосовавшие считаются пропуском'
   assert.strictEqual(m.meeting.result.ejected, null, '2 голоса не перевешивают 5 пропусков');
   assert.strictEqual(m.meeting.votedCount, alive.length, 'пропуска учтены в votedCount');
 });
+
+test('отключившегося нельзя «отрепортить» как труп', () => {
+  const m = M.createMatch({ seed: 91, bots: 5, impostors: 1 });
+  M.beginRound(m);
+  const reporter = m.players.find((p) => p.alive && !p.isImpostor);
+  const quitter = m.players.find((p) => p.alive && p !== reporter);
+
+  // Так же, как это делает server/rooms.js в leaveRoom().
+  quitter.alive = false;
+  quitter.corpseX = reporter.body.x + 10;
+  quitter.corpseY = reporter.body.y;
+  quitter.disconnected = true;
+
+  assert.strictEqual(M.nearestCorpse(m, reporter), null, 'вышедший не считается трупом');
+  assert.strictEqual(M.tryReport(m, reporter), false, 'собрание по вышедшему не созывается');
+  assert.strictEqual(m.state, M.STATE.PLAY, 'матч продолжается');
+
+  // А настоящий труп по-прежнему репортится.
+  const victim = m.players.find((p) => p.alive && p !== reporter && p !== quitter);
+  victim.alive = false;
+  victim.corpseX = reporter.body.x + 5;
+  victim.corpseY = reporter.body.y;
+  victim.disconnected = false;
+  assert.ok(M.nearestCorpse(m, reporter), 'настоящий труп найден');
+  assert.strictEqual(M.tryReport(m, reporter), true);
+});
+
+test('победа по заданиям достижима после убийств', () => {
+  const m = M.createMatch({ seed: 92, bots: 5, impostors: 1 });
+  M.beginRound(m);
+  const crew = m.players.filter((p) => !p.isImpostor);
+  const total = M.countTasksTotal(m);
+  assert.ok(total > 0);
+
+  // Двое погибают: их задания больше не должны висеть в счёте.
+  for (const p of crew.slice(0, 2)) {
+    p.alive = false;
+    p.corpseX = p.body.x;
+    p.corpseY = p.body.y;
+  }
+  const perPlayer = crew[0].tasks.length;
+  assert.strictEqual(M.countTasksTotal(m), total - 2 * perPlayer,
+    'задания мёртвых не учитываются');
+
+  // Выжившие закрывают все свои задания — экипаж побеждает.
+  for (const p of m.players) {
+    if (!p.alive || p.isImpostor) continue;
+    for (const t of p.tasks) t.done = true;
+  }
+  assert.strictEqual(M.countTasksDone(m), M.countTasksTotal(m));
+  M.tick(m, 0.016, {});
+  assert.strictEqual(m.state, M.STATE.END, 'матч завершён');
+  assert.strictEqual(m.result.winner, 'crew');
+  assert.strictEqual(m.result.reason, 'tasks');
+});
+
+test('задания вышедшего игрока не блокируют победу', () => {
+  const m = M.createMatch({ seed: 93, bots: 4, impostors: 1 });
+  M.beginRound(m);
+  const quitter = m.players.find((p) => !p.isImpostor && p.alive);
+  // Так делает server/rooms.js в leaveRoom().
+  quitter.alive = false;
+  quitter.disconnected = true;
+  const total = M.countTasksTotal(m);
+  for (const p of m.players) {
+    if (!p.alive || p.isImpostor) continue;
+    for (const t of p.tasks) t.done = true;
+  }
+  assert.strictEqual(M.countTasksDone(m), total, 'счётчики совпали');
+});
