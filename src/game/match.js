@@ -724,15 +724,6 @@
     return true;
   }
 
-  function fixComms(match, p) {
-    if (!p || !p.alive || match.state !== STATE.PLAY || match.sabotage.active !== 'comms') return false;
-    const pt = ship.sabotagePoints.comms;
-    if (Math.hypot(pt.x - p.body.x, pt.y - p.body.y) > 70) return false;
-    match.sabotage.fixed.comms = true;
-    clearSabotage(match);
-    return true;
-  }
-
   function fixLights(match, p) {
     if (!p || !p.alive || match.state !== STATE.PLAY || match.sabotage.active !== 'lights') return false;
     const pt = ship.sabotagePoints.lights;
@@ -1467,14 +1458,6 @@
       solveO2(match, p, pointId, match.o2Codes[pointId]);
       p.ai.o2Started = 0;
     }
-  }
-
-  function botFixComms(match, p, dt) {
-    if (match.sabotage.active !== 'comms') { p.ai.mode = 'task'; return; }
-    const pt = ship.sabotagePoints.comms;
-    if (Math.hypot(pt.x - p.body.x, pt.y - p.body.y) > 54) { moveAlong(match, p, pt, 1.1); return; }
-    p.body.moving = false;
-    fixComms(match, p);
   }
 
   function botFixLights(match, p, dt) {
