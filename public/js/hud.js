@@ -964,6 +964,8 @@
       });
       $('btnSkip').addEventListener('click', () => {
         if (!this.meetingData || this.meetingData.phase !== 'vote') return;
+        const me = this.meetingSelf(this.meetingData);
+        if (me && !me.alive) return;
         this.voteTarget = 'skip';
         this.cb.onVote && this.cb.onVote('skip');
         VP.audio.play('vote');
@@ -972,6 +974,8 @@
     }
 
     sendMeetingChat() {
+      const me = this.meetingSelf(this.meetingData);
+      if (me && !me.alive) return;
       const inp = $('chatInput');
       const text = inp.value.trim();
       if (!text) return;
@@ -1010,7 +1014,9 @@
     buildVoteGrid(m) {
       const grid = $('voteGrid');
       grid.innerHTML = '';
-      const alive = m.alive || [];
+      const me = this.meetingSelf(m);
+      const canVote = !me || me.alive;
+      const myId = me ? me.id : this.localId;
       for (const p of (m.all || [])) {
         const c = this.colors.find((x) => x.id === p.colorId) || this.colors[0];
         const card = el('button', 'vote-card' + (p.alive ? '' : ' dead'));
@@ -1022,7 +1028,8 @@
         const count = el('div', 'vc-count', '');
         card.appendChild(count);
         card.appendChild(el('div', 'vc-voters'));
-        if (p.alive && p.id !== this.localId) {
+        card.disabled = !canVote;
+        if (p.alive && p.id !== myId && canVote) {
           card.addEventListener('click', () => {
             if (!this.meetingData || this.meetingData.phase !== 'vote') return;
             this.voteTarget = p.id;
@@ -1034,7 +1041,23 @@
         }
         grid.appendChild(card);
       }
+      this.restoreMyVote(m);
       this.updateVoteCounts(m);
+    }
+
+    meetingSelf(m) {
+      const id = (m && m.youId) || this.localId;
+      return ((m && m.all) || []).find((p) => p.id === id) || null;
+    }
+
+    restoreMyVote(m) {
+      if (!m || m.myVote == null) return;
+      const vote = m.myVote;
+      this.voteTarget = vote;
+      for (const card of $('voteGrid').children) card.classList.toggle('selected', card.dataset.pid === vote);
+      $('btnSkip').classList.toggle('selected', vote === 'skip');
+      const label = vote === 'skip' ? 'ПРОПУСК' : (this.nameOf(vote) || 'игрок');
+      $('voteNote').textContent = 'Ваш голос: ' + label;
     }
 
     updateVoteCounts(m) {
@@ -1061,17 +1084,24 @@
     updateMeetingPhase(m) {
       this.meetingData = m;
       const phase = m.phase;
+      const me = this.meetingSelf(m);
+      const canVote = !me || me.alive;
       $('votePhase').textContent = phase === 'discuss' ? 'ОБСУЖДЕНИЕ' : phase === 'vote' ? 'ГОЛОСОВАНИЕ' : 'ИТОГИ';
       $('voteTimer').textContent = U.formatTime(m.timeLeft || 0);
-      $('btnSkip').disabled = phase !== 'vote';
-      $('chatInput').disabled = false;
+      $('btnSkip').disabled = phase !== 'vote' || !canVote;
+      $('chatInput').disabled = !canVote;
       if (phase === 'discuss') {
-        $('voteNote').textContent = 'Голосование начнётся через ' + U.formatTime(m.timeLeft || 0);
         $('voteNote').textContent = 'Голосование через ' + U.formatTime(m.timeLeft || 0);
       }
       if (phase === 'done' && m.result) {
         const r = m.result;
         $('voteNote').textContent = r.ejected ? 'Изгнан: ' + (this.nameOf(r.ejected) || 'игрок') : 'Никого не изгнали';
+      }
+      if (!canVote && phase !== 'done') {
+        $('voteNote').textContent = 'Мёртвые наблюдают и не голосуют';
+      } else if (phase === 'vote') {
+        if (m.myVote != null) this.restoreMyVote(m);
+        else $('voteNote').textContent = 'Выберите игрока или пропуск';
       }
       this.updateVoteCounts(m);
     }
