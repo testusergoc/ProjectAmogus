@@ -646,6 +646,12 @@
   function resolveVotes(match) {
     const m = match.meeting;
     if (!m) return;
+    // Кто не успел проголосовать — автоматический пропуск.
+    for (const p of match.players) {
+      if (!p.alive || Object.prototype.hasOwnProperty.call(m.votes, p.id)) continue;
+      m.votes[p.id] = 'skip';
+      m.votedCount++;
+    }
     const tally = {};
     let skip = 0;
     for (const pid in m.votes) {
