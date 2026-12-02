@@ -519,6 +519,8 @@ test('клиент: убитый игрок становится призрак�
   me.body.y = ship.spawn.y;
   match.state = M.STATE.PLAY;
   match.meeting = null;
+  // Отключаем ИИ ботов: иначе случайное собрание/убийство остановит призрака.
+  for (const p of match.players) if (p !== me) p.bot = false;
   const before = { x: me.body.x, y: me.body.y };
   for (let i = 0; i < 60; i++) M.tick(match, 1 / 60, { me: { mx: 1, my: 0 } });
   const moved = Math.hypot(me.body.x - before.x, me.body.y - before.y);
