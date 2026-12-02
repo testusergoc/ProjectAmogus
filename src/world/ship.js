@@ -77,6 +77,23 @@
     { x: 55, y: 610, w: 50, h: 90, kind: 'engine' },
   ];
 
+  /**
+   * Гермодвери: перекрывают проход между комнатой и коридором.
+   * Прямоугольник ставится в проёме и при закрытии становится преградой.
+   */
+  const DOORS = [
+    { id: 'd-caf',  room: 'cafeteria',  x: 536, y: 200, w: 10, h: 52, name: 'Шлюз оранжереи' },
+    { id: 'd-wep',  room: 'weapons',    x: 936, y: 140, w: 10, h: 44, name: 'Шлюз оружейной' },
+    { id: 'd-nav',  room: 'navigation', x: 1226, y: 262, w: 10, h: 44, name: 'Шлюз навигации' },
+    { id: 'd-med',  room: 'medbay',     x: 476, y: 520, w: 10, h: 50, name: 'Шлюз медотсека' },
+    { id: 'd-adm',  room: 'admin',      x: 856, y: 520, w: 10, h: 50, name: 'Шлюз админпанели' },
+    { id: 'd-shd',  room: 'shields',    x: 1206, y: 566, w: 10, h: 50, name: 'Шлюз щитов' },
+    { id: 'd-elc',  room: 'electrical', x: 476, y: 756, w: 10, h: 50, name: 'Шлюз электрощита' },
+    { id: 'd-str',  room: 'storage',    x: 556, y: 720, w: 10, h: 50, name: 'Шлюз трюма' },
+    { id: 'd-rct',  room: 'reactor',    x: 1296, y: 806, w: 10, h: 50, name: 'Шлюз реактора' },
+    { id: 'd-eng',  room: 'engine',     x: 156, y: 520, w: 10, h: 50, name: 'Шлюз двигателей' },
+  ];
+
   const VENTS = [
     { id: 'v-caf', room: 'cafeteria', x: 500, y: 350 },
     { id: 'v-elec', room: 'electrical', x: 250, y: 860 },
@@ -141,8 +158,22 @@
     taskPoints: TASK_POINTS,
     reactorPads: REACTOR_PADS,
     sabotagePoints: SABOTAGE_POINTS,
+    doors: DOORS,
     spawn: SPAWN,
   };
+
+  /**
+   * Закрытые двери работают как преграды. Набор передаётся из матча:
+   * у каждой комнаты на сервере он свой, глобального состояния нет.
+   */
+  function isDoorBlocked(x, y, closedDoors) {
+    if (!closedDoors) return null;
+    for (const d of DOORS) {
+      if (!closedDoors[d.id]) continue;
+      if (x >= d.x && x <= d.x + d.w && y >= d.y && y <= d.y + d.h) return d.id;
+    }
+    return null;
+  }
 
   // Индекс «все проходимые прямоугольники».
   SHIP.walkRects = ROOMS.concat(CORRIDORS);
@@ -165,20 +196,20 @@
     return false;
   }
   /** Точка внутри преграды. */
-  function inBlocker(x, y) {
+  function inBlocker(x, y, closedDoors) {
     for (const b of SHIP.blockers) if (rectContains(b, x, y)) return true;
-    return false;
+    return isDoorBlocked(x, y, closedDoors) != null;
   }
   /** Полностью ли свободна точка для существа радиуса r. */
-  function isFree(x, y, radius) {
+  function isFree(x, y, radius, closedDoors) {
     const r = radius || 0;
-    if (r <= 0) return onFloor(x, y) && !inBlocker(x, y);
+    if (r <= 0) return onFloor(x, y) && !inBlocker(x, y, closedDoors);
     // центр + 8 точек по окружности
-    if (!onFloor(x, y) || inBlocker(x, y)) return false;
+    if (!onFloor(x, y) || inBlocker(x, y, closedDoors)) return false;
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * Math.PI * 2;
       const px = x + Math.cos(a) * r, py = y + Math.sin(a) * r;
-      if (!onFloor(px, py) || inBlocker(px, py)) return false;
+      if (!onFloor(px, py) || inBlocker(px, py, closedDoors)) return false;
     }
     return true;
   }
@@ -238,7 +269,7 @@
     reactorPads: REACTOR_PADS,
     sabotagePoints: SABOTAGE_POINTS,
     spawn: SPAWN,
-    roomAt, roomById: roomByIdOrNull, onFloor, inBlocker, isFree, nearestFree,
+    roomAt, roomById: roomByIdOrNull, onFloor, inBlocker, isFree, nearestFree, doors: DOORS, isDoorBlocked,
     randomPointInRoom, hasLineOfSight, corridorDistance, rectContains,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

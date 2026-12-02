@@ -322,6 +322,7 @@
     asteroids: createAsteroids,
     simon: createSimon,
     cleaning: createCleaning,
+    lights: createLights,
   };
 
   function create(type, rng) {
@@ -338,6 +339,7 @@
       case 'asteroids': return rng.range(4, 6);
       case 'simon': return rng.range(5, 7.5);
       case 'cleaning': return rng.range(2, 4);
+      case 'lights': return rng.range(4, 6);
       default: return 5;
     }
   }

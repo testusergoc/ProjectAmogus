@@ -13,6 +13,8 @@
   U; // (используется ниже в шаблонах)
   const ship = VP.ship;
   const B = VP.data.BALANCE;
+  // Скользящее окно реплик в собрании: то же число, что CHAT_WINDOW на сервере.
+  const MEETING_CHAT_LIMIT = 30;
 
   const TAU = Math.PI * 2;
   const TICK_RATE = 60;
@@ -119,7 +121,7 @@
         bots: opts.bots == null ? 7 : opts.bots,
         playerName: opts.playerName || 'Игрок',
       },
-      sabotage: { active: null, timer: 0, fixed: {}, pads: [false, false], o2: {} },
+      sabotage: { active: null, timer: 0, fixed: {}, pads: [false, false], o2: {}, doors: [] },
       o2Codes: {},
       meeting: null,
       ejection: null,
@@ -156,7 +158,10 @@
     const usedColors = [];
     const usedNames = [];
     const add = (o) => {
-      const color = VP.data.COLORS.find((c) => usedColors.indexOf(c.id) === -1);
+      // Цветов меньше, чем мест в матче: на 10 игроках find() возвращал
+      // undefined и создание матча падало. Лишние крутятся по кругу.
+      const color = VP.data.COLORS.find((c) => usedColors.indexOf(c.id) === -1)
+        || VP.data.COLORS[usedColors.length % VP.data.COLORS.length];
       usedColors.push(color.id);
       const p = createPlayer({ id: 'p' + (match.nextPlayerId++), color, ...o });
       match.players.push(p);
@@ -182,11 +187,27 @@
     if (n >= 7 && match.settings.impostors === 1) impCount = 1;
     if (n >= 8) impCount = Math.max(1, Math.min(3, Math.round(n / 4)));
     if (match.settings.impostors) impCount = Math.min(match.settings.impostors, Math.max(1, n - 3));
+    // Инвариант: в матче всегда есть и экипаж, и саботажник. Без этой строки
+    // createMatch({ bots: 1, impostors: 1 }) выдавал роль единственному
+    // игроку, и матч начинался с победой импостера по 'wiped' в первом тике.
+    if (n >= 2) impCount = Math.max(1, Math.min(impCount, n - 1));
+    else impCount = 0;
     const pool = match.rng.shuffle(match.players.slice());
     const impostors = pool.slice(0, impCount);
     for (const p of match.players) {
       p.isImpostor = impostors.indexOf(p) !== -1;
       p.role = p.isImpostor ? VP.data.ROLE.IMPOSTOR : VP.data.ROLE.CREW;
+    }
+    // Инженер — один на команду, только если экипажа хватает на нормальную
+    // игру (иначе роль просто не появляется). Он не импостер по определению.
+    const crewPool = pool.filter((p) => !p.isImpostor);
+    const wantEngineer = crewPool.length >= 3 && !match.settings.noEngineer;
+    if (wantEngineer) {
+      const eng = crewPool[0];
+      eng.role = VP.data.ROLE.ENGINEER;
+      match.engineerIds = [eng.id];
+    } else {
+      match.engineerIds = [];
     }
     // Саботажник не может быть единственным «боеспособным» — норм, роли уже выданы.
     match.impostorIds = impostors.map((p) => p.id);
@@ -207,15 +228,26 @@
     match.stats.tasksTotal = countTasksTotal(match);
   }
 
+  /**
+   * Задания, которые ещё можно выполнить: задания мёртвых и вышедших
+   * не должны держать счётчик открытым, иначе победа по заданиям
+   * становится недостижимой после первых убийств.
+   */
   function countTasksTotal(match) {
     let total = 0;
-    for (const p of match.players) total += p.tasks.length;
+    for (const p of match.players) {
+      if (p.isImpostor || !p.alive) continue;
+      total += p.tasks.length;
+    }
     return total;
   }
 
   function countTasksDone(match) {
     let done = 0;
-    for (const p of match.players) for (const t of p.tasks) if (t.done) done++;
+    for (const p of match.players) {
+      if (p.isImpostor || !p.alive) continue;
+      for (const t of p.tasks) if (t.done) done++;
+    }
     return done;
   }
 
@@ -233,19 +265,43 @@
    *  Движение
    * ========================================================= */
   /** Перемещение с защитой от застревания в стенах (скольжение по осям). */
-  function tryMove(body, dx, dy, radius) {
+  function tryMove(body, dx, dy, radius, closedDoors) {
     let nx = body.x + dx, ny = body.y + dy;
-    if (ship.isFree(nx, ny, radius)) { body.x = nx; body.y = ny; return true; }
+    if (ship.isFree(nx, ny, radius, closedDoors)) { body.x = nx; body.y = ny; return true; }
     // Проверяем оси по отдельности, но только если смещение по ней ненулевое —
     // иначе «нулевая» ось всегда свободна (тело уже там) и возвращает true без движения.
-    if (dx !== 0 && ship.isFree(body.x + dx, body.y, radius)) { body.x += dx; return true; }
-    if (dy !== 0 && ship.isFree(body.x, body.y + dy, radius)) { body.y += dy; return true; }
+    if (dx !== 0 && ship.isFree(body.x + dx, body.y, radius, closedDoors)) { body.x += dx; return true; }
+    if (dy !== 0 && ship.isFree(body.x, body.y + dy, radius, closedDoors)) { body.y += dy; return true; }
     // Микроскольжение вдоль стен, чтобы не залипать на углах.
     const sx = dx !== 0 ? Math.sign(dx) * 0.5 : 0;
     const sy = dy !== 0 ? Math.sign(dy) * 0.5 : 0;
-    if (sx !== 0 && ship.isFree(body.x + sx, body.y, radius)) { body.x += sx; }
-    if (sy !== 0 && ship.isFree(body.x, body.y + sy, radius)) { body.y += sy; }
+    if (sx !== 0 && ship.isFree(body.x + sx, body.y, radius, closedDoors)) { body.x += sx; }
+    if (sy !== 0 && ship.isFree(body.x, body.y + sy, radius, closedDoors)) { body.y += sy; }
     return false;
+  }
+
+  /**
+   * Движение призрака: стены держат, а мелкие препятствия (столы, консоли,
+   * ящики) — нет. Раздельные оси дают скольжение вдоль стены.
+   */
+  function moveGhost(body, dx, dy) {
+    const R = B.ghostRadius;
+    if (ghostFree(body.x + dx, body.y + dy, R)) { body.x += dx; body.y += dy; return true; }
+    let moved = false;
+    if (dx && ghostFree(body.x + dx, body.y, R)) { body.x += dx; moved = true; }
+    if (dy && ghostFree(body.x, body.y + dy, R)) { body.y += dy; moved = true; }
+    return moved;
+  }
+
+  /**
+   * Свободно ли место для призрака. В отличие от isFree, преграды (столы,
+   * консоли, ящики) бесплотного не держат: проверяем только «есть ли тут пол»
+   * и границы карты. Салон-реактор с отдельным полом остаётся доступным.
+   */
+  function ghostFree(x, y, r) {
+    if (!ship.onFloor(x, y)) return false;
+    if (x - r < 0 || y - r < 0 || x + r > ship.data.width || y + r > ship.data.height) return false;
+    return true;
   }
 
   function movePlayer(match, p, input, dt) {
@@ -255,13 +311,24 @@
     const len = Math.hypot(mx, my);
     if (len > 1) { mx /= len; my /= len; }
     const speed = p.isImpostor ? B.impostorSpeed : B.crewSpeed;
-    const canMove = p.alive && !p.venting && match.state === STATE.PLAY && !match.meeting;
-    if (canMove && (mx !== 0 || my !== 0)) {
+    const playing = match.state === STATE.PLAY && !match.meeting;
+    // Живые ходят по коридорам, мёртвые летают призраками: иначе после
+    // смерти экран навсегда замирал на трупе и наблюдать за игрой было нельзя.
+    const alive = p.alive && !p.venting && playing;
+    const ghost = !p.alive && playing && match.ghostFlying !== false;
+    if (alive && (mx !== 0 || my !== 0)) {
       const step = speed * dt;
-      tryMove(body, mx * step, my * step, B.playerRadius);
+      tryMove(body, mx * step, my * step, B.playerRadius, doorSet(match));
       body.faceX = mx; body.faceY = my;
       body.moving = true;
       body.walkPhase += dt * 9;
+    } else if (ghost && (mx !== 0 || my !== 0)) {
+      // Призрак не толкается о мебель — только о стены: он же бесплотный.
+      const step = B.ghostSpeed * dt;
+      moveGhost(body, mx * step, my * step);
+      body.faceX = mx; body.faceY = my;
+      body.moving = true;
+      body.walkPhase += dt * 6;
     } else {
       body.moving = false;
     }
@@ -315,7 +382,12 @@
     const crewAlive = aliveCrew(match);
 
     for (const p of match.players) {
-      if (!p.alive) continue;
+      if (!p.alive) {
+        // Мёртвые живых не трогают, но летают призраками и смотрят.
+        if (!p.bot && inputsByPlayer[p.id]) movePlayer(match, p, inputsByPlayer[p.id], dt);
+        p.body.roomId = (ship.roomAt(p.body.x, p.body.y) || {}).id || null;
+        continue;
+      }
       if (p.bot) {
         botThink(match, p, dt);
       } else {
@@ -334,6 +406,8 @@
     if (match.sabotage.active === 'o2' && match.sabotage.timer <= 0) return endGame(match, 'impostor', 'o2');
     if (impsAlive === 0) return endGame(match, 'crew', 'kills');
     if (crewAlive === 0) return endGame(match, 'impostor', 'wiped');
+    // 1 саботажник против 1 члена экипажа — уже победа саботажника.
+    // Старое условие > 3 оставляло такие матчи без победы до таймера.
     if (impsAlive >= crewAlive && crewAlive > 0 && match.players.filter((p) => p.alive).length > 1) {
       return endGame(match, 'impostor', 'majority');
     }
@@ -397,7 +471,8 @@
   function nearestCorpse(match, p) {
     let best = null, bestD = Infinity;
     for (const q of match.players) {
-      if (q.alive || q.reported) continue;
+      // Вышедший из игры — не труп: иначе по нему можно созвать собрание.
+      if (q.alive || q.reported || q.disconnected) continue;
       const d = Math.hypot(q.corpseX - p.body.x, q.corpseY - p.body.y);
       if (d < B.reportDistance && d < bestD) { best = q; bestD = d; }
     }
@@ -470,11 +545,13 @@
     if (match.sabotage.active) return false;
     const def = VP.data.SABOTAGES.find((s) => s.id === kind);
     if (!def) return false;
+    if (kind === 'doors') return sabotageDoors(match, p, def);
     match.sabotage.active = kind;
     match.sabotage.timer = def.time;
     match.sabotage.fixed = {};
     match.sabotage.pads = [false, false];
     match.o2Codes = {};
+    match.sabotage.doors = [];
     if (kind === 'o2') {
       match.o2Codes = { 'o2-a': code(4, match), 'o2-b': code(4, match) };
       match.sabotage.fixed = { 'o2-a': false, 'o2-b': false };
@@ -483,6 +560,47 @@
     p.sabotageReadyAt = match.time + B.sabotageCooldown;
     pushEvent(match, { type: 'sabotage', kind, byId: p.id });
     return true;
+  }
+
+  /**
+   * Гермодвери запирают до doorsMaxClosed отсеков рядом с саботажником.
+   * Дверь не ломает системы: она меняет маршруты и запирает жертву в комнате.
+   */
+  function sabotageDoors(match, p, def) {
+    const candidates = ship.doors
+      .map((d) => ({ d, dist: Math.hypot(d.x + d.w / 2 - p.body.x, d.y + d.h / 2 - p.body.y) }))
+      .sort((a, b) => a.dist - b.dist)
+      .slice(0, B.doorsMaxClosed || 2);
+    if (!candidates.length) return false;
+    match.sabotage.active = 'doors';
+    match.sabotage.timer = def.time;
+    match.sabotage.fixed = {};
+    match.sabotage.doors = candidates.map((c) => c.d.id);
+    p.sabotageReadyAt = match.time + B.sabotageCooldown;
+    pushEvent(match, { type: 'sabotage', kind: 'doors', byId: p.id, doors: match.sabotage.doors.slice() });
+    return true;
+  }
+
+  /** Набор закрытых дверей матча для проверки проходимости. */
+  function doorSet(match) {
+    if (!match || !match.sabotage || !match.sabotage.doors || !match.sabotage.doors.length) return null;
+    const set = {};
+    for (const id of match.sabotage.doors) set[id] = true;
+    return set;
+  }
+
+  /** Открыть все двери, запертые саботажем. */
+  function clearDoors(match) {
+    if (match.sabotage) match.sabotage.doors = [];
+  }
+
+  /**
+   * Двери открываются сами по таймеру. Отдельного ремонта нет: их нельзя
+   * «починить», можно только переждать или обойти — в этом и смысл.
+   */
+  function tickDoors(match) {
+    if (match.sabotage.active !== 'doors') return;
+    if (match.sabotage.timer <= 0) clearSabotage(match);
   }
 
   function code(n, match) {
@@ -504,30 +622,58 @@
     if (s.active === 'o2') {
       if (s.fixed['o2-a'] && s.fixed['o2-b']) { clearSabotage(match); return; }
     }
+    if (s.active === 'doors') tickDoors(match);
   }
 
   function clearSabotage(match) {
     if (!match.sabotage.active) return;
     const kind = match.sabotage.active;
+    // Двери нельзя оставить запертыми после завершения саботажа:
+    // иначе проход в отсек пропадает до конца матча.
+    if (kind === 'doors') clearDoors(match);
     match.sabotage.active = null;
     match.sabotage.timer = 0;
     pushEvent(match, { type: 'sabotageFixed', kind });
   }
 
+  /** Инженер: быстрый ремонт систем. */
+  function isEngineer(p) {
+    return !!(p && p.role === VP.data.ROLE.ENGINEER && !p.isImpostor);
+  }
+
+  /** Сколько секунд нужно держать панель/щиток этому игроку. */
+  function repairHoldTime(p) {
+    return isEngineer(p) ? B.engineerHoldTime : B.crewHoldTime;
+  }
+
   /** Удержание реакторной панели: p держит панель index. */
   function setReactorPad(match, p, index, holding) {
-    if (match.sabotage.active !== 'reactor' || !p.alive) return;
-    if (index !== 0 && index !== 1) return;
+    if (match.state !== STATE.PLAY || match.sabotage.active !== 'reactor' || !p.alive) return false;
+    // Индекс приходит от клиента: без проверки ship.reactorPads[7] даёт
+    // undefined и обращение к .x роняет сервер (remote DoS).
+    if (!Number.isInteger(index) || index < 0 || index >= ship.reactorPads.length) return false;
     const pad = ship.reactorPads[index];
     const near = Math.hypot(pad.x - p.body.x, pad.y - p.body.y) < 60;
     match.sabotage.pads[index] = !!(holding && near);
     if (match.sabotage.pads[0] && match.sabotage.pads[1]) {
       clearSabotage(match);
+    } else if (holding && near && isEngineer(p)) {
+      // Инженер в одиночку запускает аварийный контур: держит панель
+      // engineerHoldTime — и реактор стабилизирован без напарника.
+      p.ai.repairHold = (p.ai.repairHold || 0) + (match._dt || DT);
+      if (p.ai.repairHold >= B.engineerHoldTime) {
+        p.ai.repairHold = 0;
+        pushEvent(match, { type: 'lightsFixed', playerId: p.id, fast: true });
+        clearSabotage(match);
+      }
+    } else {
+      p.ai.repairHold = 0;
     }
+    return true;
   }
 
   function enterO2(match, p, pointId) {
-    if (match.sabotage.active !== 'o2') return false;
+    if (!p || !p.alive || match.state !== STATE.PLAY || match.sabotage.active !== 'o2') return false;
     const pt = ship.sabotagePoints.o2.find((q) => q.id === pointId);
     if (!pt) return false;
     if (Math.hypot(pt.x - p.body.x, pt.y - p.body.y) > 64) return false;
@@ -537,7 +683,10 @@
   }
 
   function solveO2(match, p, pointId, codeState) {
-    if (match.sabotage.active !== 'o2') return false;
+    if (!p || !p.alive || match.state !== STATE.PLAY || match.sabotage.active !== 'o2') return false;
+    const pt = ship.sabotagePoints.o2.find((q) => q.id === pointId);
+    if (!pt) return false;
+    if (Math.hypot(pt.x - p.body.x, pt.y - p.body.y) > 64) return false;
     if (String(codeState) !== String(match.o2Codes[pointId])) return false;
     match.sabotage.fixed[pointId] = true;
     pushEvent(match, { type: 'o2Fixed', playerId: p.id, pointId });
@@ -546,9 +695,12 @@
   }
 
   function fixLights(match, p) {
-    if (match.sabotage.active !== 'lights') return false;
+    if (!p || !p.alive || match.state !== STATE.PLAY || match.sabotage.active !== 'lights') return false;
+    const pt = ship.sabotagePoints.lights;
+    // Инженер чинит свет из любого места: это его профильное умение.
+    if (!isEngineer(p) && Math.hypot(pt.x - p.body.x, pt.y - p.body.y) > 70) return false;
     match.sabotage.fixed.lights = true;
-    pushEvent(match, { type: 'lightsFixed', playerId: p.id });
+    pushEvent(match, { type: 'lightsFixed', playerId: p.id, fast: isEngineer(p) });
     clearSabotage(match);
     return true;
   }
@@ -625,6 +777,24 @@
     }
   }
 
+  /**
+   * Реплика игрока в чат собрания. В локальной игре сервера нет, поэтому
+   * сюда же приходит и текст интерфейса — без этого сообщение уходило только
+   * в закадровый лог и не появлялось в окне собрания.
+   * Мёртвые говорить не могут, длина ограничена как на сервере.
+   */
+  function sendMeetingChat(match, playerId, text) {
+    const m = match && match.meeting;
+    if (!m) return false;
+    const p = getPlayer(match, playerId);
+    if (!p || !p.alive) return false;
+    const clean = String(text == null ? '' : text).trim().slice(0, 140);
+    if (!clean) return false;
+    m.chat.push({ fromId: p.id, text: clean, name: p.name });
+    if (m.chat.length > MEETING_CHAT_LIMIT) m.chat.splice(0, m.chat.length - MEETING_CHAT_LIMIT);
+    return true;
+  }
+
   function castVote(match, voterId, targetId) {
     const m = match.meeting;
     if (!m || m.phase !== 'vote') return false;
@@ -659,6 +829,12 @@
   function resolveVotes(match) {
     const m = match.meeting;
     if (!m) return;
+    // Кто не успел проголосовать — автоматический пропуск.
+    for (const p of match.players) {
+      if (!p.alive || Object.prototype.hasOwnProperty.call(m.votes, p.id)) continue;
+      m.votes[p.id] = 'skip';
+      m.votedCount++;
+    }
     const tally = {};
     let skip = 0;
     for (const pid in m.votes) {
@@ -671,7 +847,8 @@
       if (tally[pid] > max) { max = tally[pid]; winners = [pid]; }
       else if (tally[pid] === max) winners.push(pid);
     }
-    const ejected = (winners.length === 1 && max > skip) ? winners[0] : null;
+    // Один голос не должен изгонять: минимум два голоса.
+    const ejected = (winners.length === 1 && max > skip && max >= 2) ? winners[0] : null;
     m.result = { tally, skip, ejected, max };
     m.phase = 'done';
     pushEvent(match, { type: 'voteResult', ...m.result });
@@ -748,7 +925,7 @@
       case 'fixLights': return { ok: fixLights(match, p) };
       case 'o2Open': return { ok: enterO2(match, p, act.pointId) };
       case 'o2Solve': return { ok: solveO2(match, p, act.pointId, act.code) };
-      case 'reactorPad': setReactorPad(match, p, act.index, act.holding); return { ok: true };
+      case 'reactorPad': return { ok: setReactorPad(match, p, act.index, act.holding) };
       case 'emergency': return { ok: useEmergency(match, p) };
       case 'vote': return { ok: castVote(match, playerId, act.targetId) };
       case 'taskComplete': return { ok: completeTask(match, p, act.uid) };
@@ -758,8 +935,13 @@
   }
 
   function completeTask(match, p, uid) {
+    if (!p || !p.alive) return false;
+    // Ядро тоже проверяет дистанцию: сервер дублирует это, но локальная
+    // игра и будущие клиенты идут напрямую в action().
+    if (match.state !== STATE.PLAY) return false;
     const t = (p.tasks || []).find((x) => x.uid === uid);
     if (!t || t.done) return false;
+    if (Math.hypot((t.x || 0) - p.body.x, (t.y || 0) - p.body.y) > B.taskDistance * 1.35) return false;
     t.done = true;
     t.progress = 1;
     p.stats.tasksDone++;
@@ -770,9 +952,14 @@
   }
 
   function setTaskProgress(match, p, uid, progress) {
+    if (!p || !p.alive) return false;
     const t = (p.tasks || []).find((x) => x.uid === uid);
     if (!t || t.done) return false;
-    t.progress = U.clamp(progress, 0, 1);
+    // Принимаем только числа: null/NaN/объект ломали прогресс и счётчики UI.
+    // Number() здесь нельзя — он превращает null в 0, а '0.5' в 0.5.
+    if (typeof progress !== 'number' || !Number.isFinite(progress)) return false;
+    const value = progress;
+    t.progress = U.clamp(value, 0, 1);
     return true;
   }
 
@@ -780,11 +967,11 @@
    *  Чат и голоса ботов
    * ========================================================= */
   const CHAT_LINES = {
-    accuse: ['{a}: {b} был рядом с телом, я видел.', '{a}: Меня бесит, что {b} молчит.', '{a}: {b}, где ты был?', '{a}: Голосую за {b}, слишком тихо себя ведёт.'],
-    defend: ['{a}: Я выполнял задания, проверьте прогресс.', '{a}: Я вообще не заходил туда.', '{a}: Меня подставляют, серьёзно.'],
-    skip: ['{a}: Недостаточно данных, пропускаю.', '{a}: Давайте пропустим и просто поиграем.', '{a}: Никого не заметил.'],
-    witness: ['{a}: Видел, как {b} выходил из вентиляции!', '{a}: {b} и {c} вместе пошли в сторону {room}.'],
-    panic: ['{a}: Реактор! Кто-нибудь, бегите туда!', '{a}: Свет вырубило, сидите на месте.'],
+    accuse: ['{b} был рядом с телом, я видел.', 'Меня бесит, что {b} молчит.', '{b}, где ты был?', 'Голосую за {b}, слишком тихо себя ведёт.'],
+    defend: ['Я выполнял задания, проверьте прогресс.', 'Я вообще не заходил туда.', 'Меня подставляют, серьёзно.'],
+    skip: ['Недостаточно данных, пропускаю.', 'Давайте пропустим и просто поиграем.', 'Никого не заметил.'],
+    witness: ['Видел, как {b} выходил из вентиляции!', '{b} и {c} вместе пошли в сторону {room}.'],
+    panic: ['Реактор! Кто-нибудь, бегите туда!', 'Свет вырубило, сидите на месте.'],
   };
 
   function fill(tpl, vars) {
@@ -810,24 +997,27 @@
       if (target && bot.isImpostor) {
         // Саботажник подставляет «мирного» подозреваемого.
         const scapegoat = match.rng.pick(others.filter((q) => !q.isImpostor).length ? others.filter((q) => !q.isImpostor) : others);
-        pool = CHAT_LINES.accuse; vars = { a: bot.name, b: scapegoat.name };
+        pool = CHAT_LINES.accuse; vars = { b: scapegoat.name };
       } else if (target && (r < 0.45 || bot.ai.sawVent)) {
         const imp = match.players.find((q) => q.isImpostor && q.alive && q !== bot);
-        if (imp && bot.ai.sawVent) { pool = CHAT_LINES.witness; vars = { a: bot.name, b: imp.name, c: match.rng.pick(alive).name, room: bot.ai.sawVentRoom || 'трюм' }; }
-        else { pool = CHAT_LINES.accuse; vars = { a: bot.name, b: target.name }; }
+        if (imp && bot.ai.sawVent) { pool = CHAT_LINES.witness; vars = { b: imp.name, c: match.rng.pick(alive).name, room: bot.ai.sawVentRoom || 'трюм' }; }
+        else { pool = CHAT_LINES.accuse; vars = { b: target.name }; }
       } else if (r < 0.7) {
-        pool = CHAT_LINES.defend; vars = { a: bot.name };
+        pool = CHAT_LINES.defend; vars = {};
       } else {
-        pool = CHAT_LINES.skip; vars = { a: bot.name };
+        pool = CHAT_LINES.skip; vars = {};
       }
       m.chat.push({ fromId: bot.id, text: fill(match.rng.pick(pool), vars) });
     }
     // Реакция на саботаж до собрания.
     if (match.sabotage.active) {
-      const others = alive.filter((p) => !p.bot ? false : true);
-      if (others.length) m.chat.push({ fromId: match.rng.pick(others).id, text: fill(match.rng.pick(CHAT_LINES.panic), { a: match.rng.pick(others).name }) });
+      const others = alive.filter((p) => p.bot);
+      if (others.length) {
+        const author = match.rng.pick(others);
+        m.chat.push({ fromId: author.id, text: match.rng.pick(CHAT_LINES.panic) });
+      }
     }
-    m.chat = m.chat.slice(0, 8);
+    m.chat = m.chat.slice(0, MEETING_CHAT_LIMIT);
   }
 
   function botVotes(match) {
@@ -841,14 +1031,21 @@
         const crew = alive.filter((q) => !q.isImpostor && q !== bot);
         if (crew.length && match.rng.chance(0.72)) target = match.rng.pick(crew);
       } else {
-        const imp = match.players.find((q) => q.isImpostor && q.alive);
-        if (imp && imp.revealedAt === match.time - 1) target = imp;
-        else if (imp && bot.ai.suspectId && match.rng.chance(0.35)) target = getPlayer(match, bot.ai.suspectId);
-        else if (imp && match.meeting.victimId && match.rng.chance(0.5)) {
-          // Ищем, кто был рядом с телом.
+        // Мирный голосует по подозрению; если подозрения нет — по близости
+        // к телу, иначе иногда случайно, чтобы не выглядеть роботом.
+        if (bot.ai.suspectId) {
+          target = getPlayer(match, bot.ai.suspectId);
+          if (target && !target.alive) target = null;
+        }
+        if (!target && match.meeting.victimId) {
           const victim = getPlayer(match, match.meeting.victimId);
-          const near = alive.filter((q) => q !== bot && q.alive && !q.isImpostor && victim && Math.hypot(q.body.x - victim.body.x, q.body.y - victim.body.y) < 90);
-          if (near.length) target = match.rng.pick(near);
+          const near = alive.filter((q) => q !== bot && q.alive && !q.isImpostor && victim
+            && Math.hypot(q.body.x - victim.body.x, q.body.y - victim.body.y) < 90);
+          if (near.length && match.rng.chance(0.6)) target = match.rng.pick(near);
+        }
+        if (!target && match.rng.chance(0.15)) {
+          const crew = alive.filter((q) => !q.isImpostor && q !== bot);
+          if (crew.length) target = match.rng.pick(crew);
         }
       }
       castVote(match, bot.id, target ? target.id : null);
@@ -864,8 +1061,16 @@
     // Убитый/вне игры не думает.
     if (!p.alive) return;
 
+    // Инвариант вентиляции: пока бот в вентиляции, он не ходит и не делает
+    // ничего, кроме перемещения между люками. Без этого бот, оказавшийся в
+    // вентиляции без режима escape (например, после смены состояния),
+    // оставался невидимым, но продолжал ходить по кораблю как обычный игрок.
+    if (p.venting && ai.mode !== 'escape' && ai.mode !== 'flee') ai.mode = 'escape';
+
     // Поиск трупа: увидели в радиусе обзора — идём к нему и отчитываемся.
-    if (!p.venting && match.state === STATE.PLAY) {
+    // Побег с места убийства важнее: саботажник не должен «находить» свой труп.
+    const fleeing = ai.mode === 'flee' || ai.mode === 'escape';
+    if (!p.venting && !fleeing && match.state === STATE.PLAY) {
       if (ai.reportTargetId) {
         const c = getPlayer(match, ai.reportTargetId);
         if (!c || c.alive || c.reported) ai.reportTargetId = null;
@@ -874,6 +1079,8 @@
         ai.corpseScanAt = match.time + 0.45;
         for (const q of match.players) {
           if (q.alive || q.reported) continue;
+          // Саботажник, решивший не сдавать труп, больше к нему не возвращается.
+          if (p.isImpostor && (ai.ignoredCorpses || []).indexOf(q.id) !== -1) continue;
           const d = Math.hypot(q.corpseX - body.x, q.corpseY - body.y);
           if (d > 320) continue;
           if (!ship.hasLineOfSight(body.x, body.y, q.corpseX, q.corpseY, { step: 18 })) continue;
@@ -886,12 +1093,22 @@
         const d = Math.hypot(c.corpseX - body.x, c.corpseY - body.y);
         if (d < B.reportDistance - 10) {
           // Импостеры «находят» трупы редко — только ради алиби.
-          if (!p.isImpostor || match.rng.chance(0.35)) {
+          // Решение принимается ОДИН раз при подходе: раньше chance(0.35)
+          // вызывался каждый тик и импостер сдавал собственный труп почти
+          // всегда (95% собраний в ботовых матчах открывал саботажник).
+          if (!p.isImpostor) {
             ai.reportTargetId = null;
             body.moving = false;
             tryReport(match, p);
             return;
           }
+          ai.reportTargetId = null;
+          if (match.rng.chance(0.55)) {
+            body.moving = false;
+            tryReport(match, p);
+            return;
+          }
+          ai.ignoredCorpses = (ai.ignoredCorpses || []).concat([c.id]).slice(-8);
         } else {
           moveAlong(match, p, { x: c.corpseX, y: c.corpseY }, 1.05);
           return;
@@ -918,7 +1135,6 @@
       case 'reactor': botReactor(match, p, dt); break;
       case 'o2': botO2(match, p, dt); break;
       case 'fixLights': botFixLights(match, p, dt); break;
-      case 'hunt': botHunt(match, p, dt); break;
       case 'flee': botFlee(match, p, dt); break;
       case 'escape': botEscape(match, p, dt); break;
       case 'meetingGoal': botIdleWalk(match, p, dt); break;
@@ -964,8 +1180,10 @@
     const ai = p.ai;
     const body = p.body;
     if (!target) return false;
-    const d = Math.hypot(target.x - body.x, target.y - body.y);
-    if (d < 8) { body.moving = false; return true; }
+    const dx0 = target.x - body.x, dy0 = target.y - body.y;
+    const d2 = dx0 * dx0 + dy0 * dy0;
+    if (d2 < 64) { body.moving = false; return true; }
+    const d = Math.sqrt(d2);
     if (ai.sidestep && match.time < ai.sidestep.until) {
       target = ai.sidestep;
     } else if (ai.sidestep) {
@@ -991,7 +1209,7 @@
     const speed = (p.isImpostor ? B.impostorSpeed : B.crewSpeed) * (speedMul || 1);
     const px = body.x, py = body.y;
     const step = (match._dt || DT);
-    tryMove(body, (dx / len) * speed * step, (dy / len) * speed * step, B.playerRadius);
+    tryMove(body, (dx / len) * speed * step, (dy / len) * speed * step, B.playerRadius, doorSet(match));
     body.faceX = dx / len; body.faceY = dy / len;
     body.moving = true;
     body.walkPhase += DT * 9;
@@ -1022,10 +1240,11 @@
     const remaining = p.tasks.filter((t) => !t.done);
     if (!task || task.done) {
       if (remaining.length === 0) { botIdleWalk(match, p, dt); return; }
-      // Выбираем ближайшую оставшуюся задачу, а не первую по списку.
+      // Ближайшая задача экономит путь и делает ботов полезнее.
       let best = remaining[0], bestD = Infinity;
       for (const t of remaining) {
-        const d = Math.hypot(t.x - p.body.x, t.y - p.body.y);
+        const dx = t.x - p.body.x, dy = t.y - p.body.y;
+        const d = dx * dx + dy * dy;
         if (d < bestD) { bestD = d; best = t; }
       }
       task = ai.task = best;
@@ -1125,8 +1344,42 @@
   }
 
   /* --- Импостер: охота --- */
+  /**
+   * Точка для фейковой задачи: подальше от экипажа, но не через весь корабль.
+   * Саботажник стоит у терминала и «работает», чтобы не выглядеть охотником.
+   */
+  function chooseFakeTask(match, p) {
+    let best = null, bestScore = -Infinity;
+    for (const t of ship.taskPoints) {
+      const d = Math.hypot(t.x - p.body.x, t.y - p.body.y);
+      if (d < 100 || d > 650) continue;
+      let crewNear = 0;
+      for (const q of match.players) {
+        if (!q.alive || q.isImpostor) continue;
+        if (Math.hypot(q.body.x - t.x, q.body.y - t.y) < 190) crewNear++;
+      }
+      const score = d * 0.4 - crewNear * 240;
+      if (score > bestScore) { bestScore = score; best = t; }
+    }
+    return best;
+  }
+
   function botImpostorIdle(match, p, dt) {
     const ai = p.ai;
+    // Фейковая задача уже выбрана: идём к ней и стоим, пока не истечёт таймер.
+    if (ai.fakeTask) {
+      const point = ai.fakeTask;
+      if (match.time >= (ai.fakeUntil || 0)) {
+        ai.fakeTask = null;
+        ai.fakeUntil = 0;
+        ai.mode = 'idle';
+        return;
+      }
+      const d = Math.hypot(point.x - p.body.x, point.y - p.body.y);
+      if (d > 12) moveAlong(match, p, point, 0.85);
+      else p.body.moving = false;
+      return;
+    }
     // Выбираем жертву раз в пару секунд.
     if (match.time > ai.nextThink) {
       ai.nextThink = match.time + 1.6;
@@ -1136,7 +1389,12 @@
       for (const c of candidates) {
         const d = Math.hypot(c.body.x - p.body.x, c.body.y - p.body.y);
         // приоритет — одиночки (нет союзников рядом)
-        const allies = match.players.filter((q) => q.alive && !q.isImpostor && q !== c && Math.hypot(q.body.x - c.body.x, q.body.y - c.body.y) < 170).length;
+        // Одиночку видно только по линии взгляда — как в реальной игре.
+        const allies = match.players.filter((q) => {
+          if (!q.alive || q.isImpostor || q === c) return false;
+          if (Math.hypot(q.body.x - c.body.x, q.body.y - c.body.y) >= 170) return false;
+          return ship.hasLineOfSight(q.body.x, q.body.y, c.body.x, c.body.y, { step: 18 });
+        }).length;
         const score = d * 0.6 + allies * 420 + (c.ai.mode === 'task' ? 0 : 200);
         if (score < bestScore) { bestScore = score; best = c; }
       }
@@ -1144,13 +1402,38 @@
       // Саботаж в стратегически удобный момент.
     }
     const target = ai.killTarget && getPlayer(match, ai.killTarget);
-    if (!target || !target.alive) { botIdleWalk(match, p, dt); return; }
+    if (!target || !target.alive) {
+      // Нет жертвы — иногда маскируемся под выполнение задания.
+      if (match.time > (ai.nextFakeAt || 0)) {
+        ai.nextFakeAt = match.time + match.rng.range(7, 15);
+        if (match.rng.chance(0.7)) {
+          const fake = chooseFakeTask(match, p);
+          if (fake) {
+            ai.fakeTask = { x: fake.x, y: fake.y };
+            ai.fakeUntil = match.time + match.rng.range(5, 9);
+            ai.killTarget = null;
+            return;
+          }
+        }
+      }
+      botIdleWalk(match, p, dt);
+      return;
+    }
     const d = Math.hypot(target.body.x - p.body.x, target.body.y - p.body.y);
     // Слишком людно — ждём или уходим в вентиляцию.
-    const witnesses = match.players.filter((q) => q.alive && !q.isImpostor && q !== target && Math.hypot(q.body.x - p.body.x, q.body.y - p.body.y) < 190);
+    // Свидетель — только тот, кто реально видит убийство: раньше в расчёт
+    // шли все в радиусе 190 px, включая стоящих за стеной, и саботажник
+    // почти никогда не решался напасть.
+    const witnesses = match.players.filter((q) => {
+      if (!q.alive || q.isImpostor || q === target) return false;
+      if (Math.hypot(q.body.x - p.body.x, q.body.y - p.body.y) >= 190) return false;
+      return ship.hasLineOfSight(q.body.x, q.body.y, p.body.x, p.body.y, { step: 18 });
+    });
     if (witnesses.length > 0 && d > B.killDistance) {
       const v = nearestVent(match, p);
-      if (v && match.time > p.venting && !p.venting && match.rng.chance(0.15)) {
+      // Было `match.time > p.venting`: сравнение числа с булевым флагом,
+      // условие выполнялось всегда. Нужен кулдаун вентиляции.
+      if (v && !p.venting && match.time >= p.ventCooldownUntil && match.rng.chance(0.15)) {
         enterVent(match, p, v);
         p.ai.mode = 'escape';
         return;
@@ -1181,14 +1464,6 @@
       if (d < 150 && d < bestD) { best = v; bestD = d; }
     }
     return best;
-  }
-
-  function botHunt(match, p, dt) {
-    // Догоняем цель.
-    const target = p.ai.killTarget && getPlayer(match, p.ai.killTarget);
-    if (!target || !target.alive) { p.ai.mode = 'idle'; return; }
-    moveAlong(match, p, target.body, 1.2);
-    if (Math.hypot(target.body.x - p.body.x, target.body.y - p.body.y) < B.killDistance * 0.9) tryKill(match, p);
   }
 
   function botFlee(match, p, dt) {
@@ -1247,6 +1522,7 @@
 
   /** Старт раунда: снять заставку. */
   function beginRound(match) {
+    if (match.sabotage) match.sabotage.doors = [];
     if (match.state !== STATE.INTRO) return false;
     setState(match, STATE.PLAY);
     pushEvent(match, { type: 'roundStart' });
@@ -1270,9 +1546,10 @@
     STATE, DT, TICK_RATE, ROUND_SECONDS, MAX_PLAYERS,
     aliveCrew, aliveImpostors, countTasksTotal, countTasksDone,
     tryKill, tryReport, isLightsOut, nearestCorpse, canVent, tryMove,
-    castVote, useEmergency, startMeeting, resolveVotes,
-    setReactorPad, fixLights, solveO2, enterO2,
+    castVote, useEmergency, startMeeting, resolveVotes, sendMeetingChat,
+    setReactorPad, fixLights, solveO2, enterO2, isEngineer, repairHoldTime,
     SABOTAGES: VP.data.SABOTAGES,
-    setHost, beginRound, serializeFor, eventsSplice, pushEvent, setState,
+    setHost, beginRound, serializeFor, eventsSplice, pushEvent, setState, endGame,
+    _test: { chooseFakeTask },
   };
 })(typeof window !== 'undefined' ? window : globalThis);
