@@ -271,11 +271,13 @@ function disconnectClient(client) {
 /** Пересадить старую сессию на новое соединение и вернуть полный матч. */
 function resumeClient(client, token) {
   const old = sessions.get(String(token || ''));
-  if (!old || !old.room || !old.disconnected) return false;
+  if (!old || !old.room) return false;
   const room = old.room;
   const idx = room.clients.indexOf(old);
   if (idx < 0) return false;
   if (client.room) leaveRoom(client);
+  // Старое соединение могло ещё не получить close (гонка при реконнекте).
+  if (old.conn && !old.conn.closed && typeof old.conn.close === 'function') old.conn.close();
   if (old.resumeTimer) { clearTimeout(old.resumeTimer); old.resumeTimer = null; }
   room.clients[idx] = client;
   client.id = old.id;
