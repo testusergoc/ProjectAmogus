@@ -138,6 +138,7 @@
       [392, 330, 262, 196].forEach((f, i) => setTimeout(() => tone(f, 0.42, { type: 'sawtooth', volume: 0.14 }), i * 180));
     },
     step() { noise(0.05, { freq: 420, volume: 0.035, q: 0.6 }); },
+    ping() { tone(880, 0.1, { type: 'sine', volume: 0.15 }); setTimeout(() => tone(1100, 0.12, { type: 'sine', volume: 0.12 }), 100); },
     error() { tone(180, 0.18, { type: 'square', volume: 0.16, slideTo: 90 }); },
     sabotage() { tone(140, 0.7, { type: 'sawtooth', slideTo: 70, volume: 0.2 }); noise(0.8, { freq: 200, volume: 0.28 }); },
     tick() { tone(1200, 0.03, { type: 'square', volume: 0.05 }); },
