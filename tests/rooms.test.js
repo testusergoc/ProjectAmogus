@@ -222,3 +222,32 @@ test('gameOver отправляет reveal до gameOver и с цветами', 
   assert.strictEqual(out[1].type, 'gameOver');
   assert.ok(out[0].players.every((p) => p.colorId), 'у ролей есть цвет для финальных чипов');
 });
+
+test('лимит импосторов одинаков в настройках и startRoom', () => {
+  const client = fakeClient('h5', 'Хост');
+  const room = makeRoom([client]);
+  client.room = room;
+  room.settings = { impostors: 1, bots: 4 };
+
+  T.handleMessage(client, { type: 'settings', impostors: 2 });
+  assert.strictEqual(room.settings.impostors, 2, '5 игроков разрешают двоих');
+
+  T.startRoom(room);
+  if (room.tickHandle) clearInterval(room.tickHandle);
+  assert.strictEqual(room.match.players.length, 5);
+  assert.strictEqual(room.match.players.filter((p) => p.isImpostor).length, 2,
+    'startRoom создаёт столько же саботажников, сколько разрешили настройки');
+});
+
+test('уменьшение ботов сбрасывает лишнего саботажника', () => {
+  const client = fakeClient('h6', 'Хост');
+  const room = makeRoom([client]);
+  client.room = room;
+  room.settings = { impostors: 1, bots: 6 };
+
+  T.handleMessage(client, { type: 'settings', bots: 6, impostors: 2 });
+  assert.strictEqual(room.settings.impostors, 2);
+
+  T.handleMessage(client, { type: 'settings', bots: 2 });
+  assert.strictEqual(room.settings.impostors, 1, 'на 3 игроках остаётся один');
+});

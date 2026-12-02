@@ -180,6 +180,10 @@ function refreshLobby(room) {
   for (const c of room.clients) send(c, lobbyPayload(room, c.id));
 }
 
+function maxImpostors(playerCount) {
+  return playerCount >= 5 ? 2 : 1;
+}
+
 function startRoom(room) {
   if (room.state !== 'lobby' || room.clients.length === 0) return;
   const seed = (Math.random() * 4294967295) >>> 0;
@@ -206,7 +210,7 @@ function startRoom(room) {
     if (col) applyColor(slot, col, match);
   });
   // Роли заново, чтобы люди не «попали» в уже посчитанного саботажника случайно дважды.
-  const wanted = Math.max(1, Math.min(room.settings.impostors, Math.floor(match.players.length / 3)));
+  const wanted = Math.max(1, Math.min(room.settings.impostors, maxImpostors(match.players.length)));
   const pool = VP.util.makeRng(seed ^ 0xabcdef);
   for (const p of match.players) p.isImpostor = false;
   const shuffled = pool.shuffle(match.players.slice());
@@ -494,13 +498,10 @@ function handleMessage(client, msg) {
     case 'settings': {
       const room = client.room;
       if (!room || room.hostId !== client.id || room.state !== 'lobby') break;
-      // Второй саботажник при двух игроках — мгновенная победа до первого тика.
-      if (msg.impostors) {
-        const humans = room.clients.length;
-        const maxImp = humans + room.settings.bots >= 5 ? 2 : 1;
-        room.settings.impostors = Math.max(1, Math.min(maxImp, msg.impostors | 0));
-      }
       if (msg.bots != null) room.settings.bots = Math.max(0, Math.min(9, msg.bots | 0));
+      const maxImp = maxImpostors(room.clients.length + room.settings.bots);
+      if (msg.impostors) room.settings.impostors = Math.max(1, Math.min(maxImp, msg.impostors | 0));
+      else room.settings.impostors = Math.max(1, Math.min(maxImp, room.settings.impostors));
       refreshLobby(room);
       break;
     }
