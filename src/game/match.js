@@ -121,7 +121,7 @@
         bots: opts.bots == null ? 7 : opts.bots,
         playerName: opts.playerName || 'Игрок',
       },
-      sabotage: { active: null, timer: 0, fixed: {}, pads: [false, false], o2: {} },
+      sabotage: { active: null, timer: 0, fixed: {}, pads: [false, false], o2: {}, doors: [] },
       o2Codes: {},
       meeting: null,
       ejection: null,
@@ -265,18 +265,18 @@
    *  Движение
    * ========================================================= */
   /** Перемещение с защитой от застревания в стенах (скольжение по осям). */
-  function tryMove(body, dx, dy, radius) {
+  function tryMove(body, dx, dy, radius, closedDoors) {
     let nx = body.x + dx, ny = body.y + dy;
-    if (ship.isFree(nx, ny, radius)) { body.x = nx; body.y = ny; return true; }
+    if (ship.isFree(nx, ny, radius, closedDoors)) { body.x = nx; body.y = ny; return true; }
     // Нулевая ось всегда «свободна»: без проверки dx/dy функция возвращала
     // true, хотя тело не сдвинулось.
-    if (dx !== 0 && ship.isFree(body.x + dx, body.y, radius)) { body.x += dx; return true; }
-    if (dy !== 0 && ship.isFree(body.x, body.y + dy, radius)) { body.y += dy; return true; }
+    if (dx !== 0 && ship.isFree(body.x + dx, body.y, radius, closedDoors)) { body.x += dx; return true; }
+    if (dy !== 0 && ship.isFree(body.x, body.y + dy, radius, closedDoors)) { body.y += dy; return true; }
     // Микроскольжение вдоль стен, чтобы не залипать на углах.
     const sx = dx !== 0 ? Math.sign(dx) * 0.5 : 0;
     const sy = dy !== 0 ? Math.sign(dy) * 0.5 : 0;
-    if (sx !== 0 && ship.isFree(body.x + sx, body.y, radius)) { body.x += sx; }
-    if (sy !== 0 && ship.isFree(body.x, body.y + sy, radius)) { body.y += sy; }
+    if (sx !== 0 && ship.isFree(body.x + sx, body.y, radius, closedDoors)) { body.x += sx; }
+    if (sy !== 0 && ship.isFree(body.x, body.y + sy, radius, closedDoors)) { body.y += sy; }
     return false;
   }
 
@@ -318,7 +318,7 @@
     const ghost = !p.alive && playing && match.ghostFlying !== false;
     if (alive && (mx !== 0 || my !== 0)) {
       const step = speed * dt;
-      tryMove(body, mx * step, my * step, B.playerRadius);
+      tryMove(body, mx * step, my * step, B.playerRadius, doorSet(match));
       body.faceX = mx; body.faceY = my;
       body.moving = true;
       body.walkPhase += dt * 9;
@@ -545,11 +545,13 @@
     if (match.sabotage.active) return false;
     const def = VP.data.SABOTAGES.find((s) => s.id === kind);
     if (!def) return false;
+    if (kind === 'doors') return sabotageDoors(match, p, def);
     match.sabotage.active = kind;
     match.sabotage.timer = def.time;
     match.sabotage.fixed = {};
     match.sabotage.pads = [false, false];
     match.o2Codes = {};
+    match.sabotage.doors = [];
     if (kind === 'o2') {
       match.o2Codes = { 'o2-a': code(4, match), 'o2-b': code(4, match) };
       match.sabotage.fixed = { 'o2-a': false, 'o2-b': false };
@@ -558,6 +560,47 @@
     p.sabotageReadyAt = match.time + B.sabotageCooldown;
     pushEvent(match, { type: 'sabotage', kind, byId: p.id });
     return true;
+  }
+
+  /**
+   * Гермодвери запирают до doorsMaxClosed отсеков рядом с саботажником.
+   * Дверь не ломает системы: она меняет маршруты и запирает жертву в комнате.
+   */
+  function sabotageDoors(match, p, def) {
+    const candidates = ship.doors
+      .map((d) => ({ d, dist: Math.hypot(d.x + d.w / 2 - p.body.x, d.y + d.h / 2 - p.body.y) }))
+      .sort((a, b) => a.dist - b.dist)
+      .slice(0, B.doorsMaxClosed || 2);
+    if (!candidates.length) return false;
+    match.sabotage.active = 'doors';
+    match.sabotage.timer = def.time;
+    match.sabotage.fixed = {};
+    match.sabotage.doors = candidates.map((c) => c.d.id);
+    p.sabotageReadyAt = match.time + B.sabotageCooldown;
+    pushEvent(match, { type: 'sabotage', kind: 'doors', byId: p.id, doors: match.sabotage.doors.slice() });
+    return true;
+  }
+
+  /** Набор закрытых дверей матча для проверки проходимости. */
+  function doorSet(match) {
+    if (!match || !match.sabotage || !match.sabotage.doors || !match.sabotage.doors.length) return null;
+    const set = {};
+    for (const id of match.sabotage.doors) set[id] = true;
+    return set;
+  }
+
+  /** Открыть все двери, запертые саботажем. */
+  function clearDoors(match) {
+    if (match.sabotage) match.sabotage.doors = [];
+  }
+
+  /**
+   * Двери открываются сами по таймеру. Отдельного ремонта нет: их нельзя
+   * «починить», можно только переждать или обойти — в этом и смысл.
+   */
+  function tickDoors(match) {
+    if (match.sabotage.active !== 'doors') return;
+    if (match.sabotage.timer <= 0) clearSabotage(match);
   }
 
   function code(n, match) {
@@ -579,11 +622,15 @@
     if (s.active === 'o2') {
       if (s.fixed['o2-a'] && s.fixed['o2-b']) { clearSabotage(match); return; }
     }
+    if (s.active === 'doors') tickDoors(match);
   }
 
   function clearSabotage(match) {
     if (!match.sabotage.active) return;
     const kind = match.sabotage.active;
+    // Двери нельзя оставить запертыми после завершения саботажа:
+    // иначе проход в отсек пропадает до конца матча.
+    if (kind === 'doors') clearDoors(match);
     match.sabotage.active = null;
     match.sabotage.timer = 0;
     pushEvent(match, { type: 'sabotageFixed', kind });
@@ -1153,7 +1200,7 @@
     const speed = (p.isImpostor ? B.impostorSpeed : B.crewSpeed) * (speedMul || 1);
     const px = body.x, py = body.y;
     const step = (match._dt || DT);
-    tryMove(body, (dx / len) * speed * step, (dy / len) * speed * step, B.playerRadius);
+    tryMove(body, (dx / len) * speed * step, (dy / len) * speed * step, B.playerRadius, doorSet(match));
     body.faceX = dx / len; body.faceY = dy / len;
     body.moving = true;
     body.walkPhase += DT * 9;
@@ -1465,6 +1512,7 @@
 
   /** Старт раунда: снять заставку. */
   function beginRound(match) {
+    if (match.sabotage) match.sabotage.doors = [];
     if (match.state !== STATE.INTRO) return false;
     setState(match, STATE.PLAY);
     pushEvent(match, { type: 'roundStart' });

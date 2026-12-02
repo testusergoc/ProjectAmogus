@@ -93,6 +93,10 @@
     // чинит свет. Обычный член экипажа делает то же медленнее.
     engineerHoldTime: 1.6,
     crewHoldTime: 3.0,
+    // Гермодвери: сколько секунд заперт отсек и сколько открытых дверей
+    // может держать саботажник одновременно.
+    doorsTime: 18,
+    doorsMaxClosed: 2,
     botKillChance: 0.9,
   };
 
@@ -116,6 +120,16 @@
       time: BALANCE.lightsTime,
       desc: 'Почините электрощит, чтобы вернуть свет.',
       color: '#ffc454',
+    },
+    {
+      id: 'doors',
+      name: 'ГЕРМОДВЕРИ',
+      short: 'Двери',
+      icon: 'doors',
+      requiresTwo: false,
+      time: BALANCE.doorsTime || 18,
+      desc: 'Заприте отсек: двери не пускают экипаж, пока не откроются.',
+      color: '#9d8cff',
     },
     {
       id: 'o2',

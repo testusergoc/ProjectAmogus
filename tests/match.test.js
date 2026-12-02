@@ -769,7 +769,8 @@ test('в матче всегда есть и экипаж, и саботажни
   assert.strictEqual(solo.players.filter((p) => p.isImpostor).length, 0, 'единственный игрок — не импостер');
 });
 
-/* ============================================================
+/* =====================================================});
+
  *  Призрак: после смерти игрок не замирает на трупе.
  * ============================================================ */
 
@@ -817,7 +818,8 @@ test('матч: мёртвый не может убивать, выполнят�
   assert.strictEqual(VP.match.action(m, me.id, { type: 'taskComplete', uid: 'x-0' }).ok, false, 'призрак не выполняет задания');
 });
 
-/* ============================================================
+/* =====================================================});
+
  *  Роль «Инженер»: быстрый ремонт систем.
  * ============================================================ */
 
@@ -965,4 +967,105 @@ test('саботажник: фейковая задача выбирается �
   for (let i = 0; i < 20; i++) M.tick(m, M.DT, {});
   assert.strictEqual(M.countTasksDone(m), done, 'фейковая задача не засчитывается');
   assert.strictEqual(imp.ai.fakeTask, null, 'фейковая задача завершилась по таймеру');
+});
+
+/* =====================================================});
+
+ *  Саботаж «Гермодвери».
+ * ============================================================ */
+
+test('матч: саботаж дверей запирает ближайшие отсеки и отпускает по таймеру', () => {
+  const m = makeMatch({ seed: 9, bots: 7, impostors: 1 });
+  M.beginRound(m);
+  m.state = M.STATE.PLAY;
+  const imp = m.players.find((p) => p.isImpostor);
+  m.time = 100;
+
+  assert.strictEqual(M.action(m, imp.id, { type: 'sabotage', kind: 'doors' }).ok, true, 'саботаж запущен');
+  assert.strictEqual(m.sabotage.active, 'doors');
+  const closed = m.sabotage.doors;
+  assert.strictEqual(closed.length, VP.data.BALANCE.doorsMaxClosed, 'заперто ровно столько дверей, сколько разрешено');
+  for (const id of closed) {
+    const door = VP.ship.doors.find((d) => d.id === id);
+    assert.ok(VP.ship.isDoorBlocked(door.x + 5, door.y + 25, { [id]: true }),
+      'дверь ' + id + ' действительно блокирует проём');
+  }
+  for (const p of m.players) p.bot = false;
+
+  // Через doorsTime секунд проход освобождается сам.
+  const steps = Math.round(VP.data.BALANCE.doorsTime * 60) + 30;
+  for (let i = 0; i < steps && m.sabotage.active; i++) M.tick(m, M.DT, {});
+  assert.strictEqual(m.sabotage.active, null, 'саботаж завершился');
+  assert.strictEqual(m.sabotage.doors.length, 0, 'двери открыты');
+});
+
+test('матч: двери нельзя передать другому саботажу и они не текут в новый матч', () => {
+  const m = makeMatch({ seed: 9, bots: 7, impostors: 1 });
+  M.beginRound(m);
+  m.state = M.STATE.PLAY;
+  const imp = m.players.find((p) => p.isImpostor);
+  m.time = 100;
+  M.action(m, imp.id, { type: 'sabotage', kind: 'doors' });
+  assert.ok(m.sabotage.doors.length > 0);
+
+  // Новый матч обязан открыть всё, что осталось запертым.
+  const m2 = makeMatch({ seed: 10, bots: 7, impostors: 1 });
+  assert.strictEqual(m2.sabotage.doors.length, 0, 'новый матч стартует с открытыми дверями');
+  M.beginRound(m2);
+  assert.strictEqual(m2.sabotage.doors.length, 0, 'список дверей пуст');
+});
+
+test('матч: запертая дверь режет путь живому игроку', () => {
+  const door = VP.ship.doors.find((d) => d.id === 'd-caf');
+  const m = makeMatch({ seed: 9, bots: 7, impostors: 1 });
+  M.beginRound(m);
+  m.state = M.STATE.PLAY;
+  // Все живы: если оставить одного — ядро засчитает победу по «нулю экипажа».
+  // Ботов уводим в дальний угол, чтобы не мешали ходить.
+  const me = M.getLocal(m);
+  for (const p of m.players) {
+    if (p === me) continue;
+    if (p.bot) { p.body.x = 1250; p.body.y = 900; p.bot = false; }
+  }
+  // Встаём прямо перед проёмом внутри оранжереи.
+  me.body.x = door.x - 12;
+  me.body.y = door.y + door.h / 2;
+  assert.strictEqual(VP.ship.isFree(me.body.x, me.body.y, VP.data.BALANCE.playerRadius), true, 'до закрытия проход свободен');
+
+  m.sabotage.doors = [door.id];
+  const before = me.body.x;
+  for (let i = 0; i < 40; i++) M.tick(m, M.DT, { [me.id]: { mx: 1, my: 0 } });
+  assert.ok(me.body.x - before < door.w + 4, 'живой не прошёл сквозь запертую дверь');
+  m.sabotage.doors = [];
+});
+
+test('матч: призрак проходит сквозь запертую гермодверь', () => {
+  const door = VP.ship.doors.find((d) => d.id === 'd-caf');
+  const m = makeMatch({ seed: 9, bots: 7, impostors: 1 });
+  M.beginRound(m);
+  m.state = M.STATE.PLAY;
+  const me = M.getLocal(m);
+  for (const p of m.players) {
+    if (p === me) continue;
+    if (p.bot) { p.body.x = 1250; p.body.y = 900; p.bot = false; }
+  }
+  me.alive = false;
+  me.body.x = door.x - 12;
+  me.body.y = door.y + door.h / 2;
+  m.sabotage.doors = [door.id];
+  const before = me.body.x;
+  for (let i = 0; i < 40; i++) M.tick(m, M.DT, { [me.id]: { mx: 1, my: 0 } });
+  assert.ok(me.body.x - before > door.w + 10, 'бесплотный проходит сквозь створку');
+  m.sabotage.doors = [];
+});
+
+test('гермодвери: запертая дверь одного матча не блокирует другой', () => {
+  const door = VP.ship.doors.find((d) => d.id === 'd-caf');
+  const m1 = makeMatch({ seed: 31, bots: 7, impostors: 1 });
+  const m2 = makeMatch({ seed: 32, bots: 7, impostors: 1 });
+  m1.sabotage.doors = [door.id];
+  assert.strictEqual(m2.sabotage.doors.length, 0, 'у второго матча двери открыты');
+  const x = door.x + door.w / 2, y = door.y + door.h / 2;
+  assert.strictEqual(VP.ship.isFree(x, y, 0, { [door.id]: true }), false, 'дверь первого матча блокирует');
+  assert.strictEqual(VP.ship.isFree(x, y, 0, null), true, 'без набора дверей проход свободен');
 });
