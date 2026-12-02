@@ -671,7 +671,8 @@
       if (tally[pid] > max) { max = tally[pid]; winners = [pid]; }
       else if (tally[pid] === max) winners.push(pid);
     }
-    const ejected = (winners.length === 1 && max > skip) ? winners[0] : null;
+    // Минимальный порог: для изгнания нужно минимум 2 голоса, чтобы 1 голос не решил судьбу.
+    const ejected = (winners.length === 1 && max > skip && max >= 2) ? winners[0] : null;
     m.result = { tally, skip, ejected, max };
     m.phase = 'done';
     pushEvent(match, { type: 'voteResult', ...m.result });
@@ -830,7 +831,7 @@
     m.chat = m.chat.slice(0, 8);
   }
 
-  function botVotes(match) {
+    function botVotes(match) {
     const m = match.meeting;
     const alive = match.players.filter((p) => p.alive);
     for (const bot of alive) {
@@ -839,21 +840,42 @@
       // Саботажник голосует против мирного, но иногда «пропускает» для алиби.
       if (bot.isImpostor) {
         const crew = alive.filter((q) => !q.isImpostor && q !== bot);
-        if (crew.length && match.rng.chance(0.72)) target = match.rng.pick(crew);
+        if (crew.length && match.rng.chance(0.72)) {
+          target = match.rng.pick(crew);
+          // Саботажники иногда голосуют против партнёра для создания алиби.
+          if (match.rng.chance(0.25) && target) {
+            const partner = match.players.find((q) => q.isImpostor && q !== bot && q.alive);
+            if (partner && match.rng.chance(0.5)) target = partner;
+          }
+        }
       } else {
-        const imp = match.players.find((q) => q.isImpostor && q.alive);
-        if (imp && imp.revealedAt === match.time - 1) target = imp;
-        else if (imp && bot.ai.suspectId && match.rng.chance(0.35)) target = getPlayer(match, bot.ai.suspectId);
-        else if (imp && match.meeting.victimId && match.rng.chance(0.5)) {
-          // Ищем, кто был рядом с телом.
+        // Мировой игрок голосует на основе подозрений
+        if (bot.ai.suspectId) {
+          target = getPlayer(match, bot.ai.suspectId);
+          if (target && !target.alive) target = null;
+        }
+        // Если есть жертва собрания, голосуем за того, кто был недалеко от тела.
+        if (!target && match.meeting.victimId) {
           const victim = getPlayer(match, match.meeting.victimId);
-          const near = alive.filter((q) => q !== bot && q.alive && !q.isImpostor && victim && Math.hypot(q.body.x - victim.body.x, q.body.y - victim.body.y) < 90);
-          if (near.length) target = match.rng.pick(near);
+          if (victim) {
+            // Ищем crewmate, который был рядом с телом.
+            const near = alive.filter((q) => q !== bot && q.alive && !q.isImpostor && victim && Math.hypot(q.body.x - victim.body.x, q.body.y - victim.body.y) < 90);
+            if (near.length && match.rng.chance(0.6)) {
+              target = match.rng.pick(near);
+            }
+          }
+        }
+        // Иногда голосуем случайно для разнообразия (чтобы не выглядели роботизированными).
+        if (!target && match.rng.chance(0.15)) {
+          const crew = alive.filter((q) => !q.isImpostor && q !== bot);
+          if (crew.length) target = match.rng.pick(crew);
         }
       }
+
       castVote(match, bot.id, target ? target.id : null);
     }
   }
+
 
   /* =========================================================
    *  ИИ ботов
