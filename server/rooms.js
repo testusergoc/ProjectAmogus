@@ -345,6 +345,14 @@ function catchupPlan(room, now) {
 function tickRoom(room, now) {
   const match = room.match;
   if (!match) return;
+  // Все люди вышли: держать таймер и доигрывать матч с ботами некому.
+  // Раньше комната крутилась все 10 минут раунда вхолостую, а затем
+  // finishRound отдавал «результат» в пустое лобби.
+  if (room.clients.length === 0) {
+    stopRoom(room);
+    rooms.delete(room.code);
+    return;
+  }
   const nowMs = now == null ? Date.now() : now;
   // План считаем ДО перезаписи lastTickAt, иначе отставание всегда 0.
   const plan = catchupPlan(room, nowMs);

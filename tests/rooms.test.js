@@ -456,3 +456,28 @@ test('онлайн: комната из одного человека не по�
   assert.strictEqual(m2.players.length, 2);
   assert.strictEqual(imps, 1, 'ровно один саботажник на двоих');
 });
+
+test('tickRoom закрывает комнату, из которой вышли все люди', () => {
+  // Без этой проверки матч с ботами доигрывался все 10 минут раунда,
+  // а таймер комнаты всё это время крутился вхолостую.
+  const client = fakeClient('u1', 'Ушедший');
+  // Комнату создаёт сам сервер: makeRoom делает заглушку с другим кодом,
+  // и проверка «комната удалена из реестра» была бы ложноположительной.
+  T.handleMessage(client, { type: 'create', name: 'Пустая' });
+  const room = client.room;
+  assert.ok(room, 'комната создана');
+  room.settings.bots = 4;
+  T.startRoom(room);
+  if (room.tickHandle) clearInterval(room.tickHandle);
+  assert.ok(room.match, 'матч создан');
+  const code = room.code;
+
+  // Игрок вышел: сервер убирает его из комнаты.
+  room.clients = [];
+  T.tickRoom(room, Date.now());
+
+  assert.strictEqual(room.match, null, 'матч остановлен');
+  assert.strictEqual(room.tickHandle, null, 'таймер снят');
+  assert.strictEqual(room.state, 'lobby', 'комната вернулась в лобби');
+  assert.strictEqual(rooms.rooms.has(code), false, 'комната удалена из реестра');
+});
