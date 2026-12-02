@@ -179,7 +179,8 @@ const MIME = {
 function serveStatic(res, pathname) {
   const rel = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
   const abs = path.resolve(PUBLIC, rel);
-  if (!abs.startsWith(PUBLIC)) { res.writeHead(403); res.end('403'); return; }
+  const publicPrefix = PUBLIC.endsWith(path.sep) ? PUBLIC : PUBLIC + path.sep;
+  if (abs !== PUBLIC && !abs.startsWith(publicPrefix)) { res.writeHead(403); res.end('403'); return; }
   fs.readFile(abs, (err, data) => {
     if (err) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('404 — файл не найден'); return; }
     res.writeHead(200, { 'Content-Type': MIME[path.extname(abs)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });

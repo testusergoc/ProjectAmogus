@@ -236,8 +236,8 @@
   function tryMove(body, dx, dy, radius) {
     let nx = body.x + dx, ny = body.y + dy;
     if (ship.isFree(nx, ny, radius)) { body.x = nx; body.y = ny; return true; }
-    if (ship.isFree(body.x + dx, body.y, radius)) { body.x += dx; body.y += dy; return true; }
-    if (ship.isFree(body.x, body.y + dy, radius)) { body.x += dx; body.y += dy; return true; }
+    if (ship.isFree(body.x + dx, body.y, radius)) { body.x += dx; return true; }
+    if (ship.isFree(body.x, body.y + dy, radius)) { body.y += dy; return true; }
     // Микроскольжение вдоль стен, чтобы не залипать на углах.
     const sx = Math.sign(dx) * 0.5, sy = Math.sign(dy) * 0.5;
     if (ship.isFree(body.x + sx, body.y, radius)) { body.x += sx; }
@@ -616,8 +616,12 @@
     const m = match.meeting;
     if (!m || m.phase !== 'vote') return false;
     const voter = getPlayer(match, voterId);
-    if (!voter || !voter.alive && !match.meeting.allowDead) return false;
+    if (!voter || (!voter.alive && !match.meeting.allowDead)) return false;
     if (voter.deadVoted) return false;
+    if (targetId) {
+      const target = getPlayer(match, targetId);
+      if (!target || !target.alive || target.id === voterId) return false;
+    }
     m.votes[voterId] = targetId || 'skip';
     voter.deadVoted = true;
     voter.stats.votes = (voter.stats.votes || 0) + 1;
@@ -1246,7 +1250,7 @@
     createMatch, tick, action, getPlayer, getLocal,
     STATE, DT, TICK_RATE, ROUND_SECONDS, MAX_PLAYERS,
     aliveCrew, aliveImpostors, countTasksTotal, countTasksDone,
-    tryKill, tryReport, isLightsOut, nearestCorpse, canVent,
+    tryKill, tryReport, isLightsOut, nearestCorpse, canVent, tryMove,
     castVote, useEmergency, startMeeting, resolveVotes,
     setReactorPad, fixLights, solveO2, enterO2,
     SABOTAGES: VP.data.SABOTAGES,

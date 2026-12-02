@@ -202,6 +202,7 @@ test('вентиляция: вход только саботажнику ряд�
   const imp = m.players.find((p) => p.isImpostor);
   const vent = VP.ship.vents[0];
   imp.body.x = vent.x; imp.body.y = vent.y + 20;
+  imp.ventCooldownUntil = 0; // бот-саботажник мог только что выйти из вента
   const entered = M.action(m, imp.id, { type: 'ventEnter' });
   assert.strictEqual(entered.ok, true);
   assert.strictEqual(imp.venting, true);
@@ -281,4 +282,42 @@ test('снапшот скрывает роль и вентиляцию от чу
   const crewSnap = VP.serialize.buildSnapshot(m, crew.id);
   const hidden = crewSnap.players.find((p) => p.id === imp.id);
   assert.ok(hidden.hidden, 'чужой агент в венте скрыт');
+});
+
+test('tryMove скользит по одной оси и не затаскивает в стену', () => {
+  const r = VP.data.BALANCE.playerRadius;
+  const deltas = [8, 12, 16];
+  let found = null;
+  for (const room of VP.ship.rooms) {
+    for (let x = room.x + 20; x < room.x + room.w - 20 && !found; x += 4) {
+      for (let y = room.y + 20; y < room.y + room.h - 20; y += 4) {
+        if (!VP.ship.isFree(x, y, r)) continue;
+        for (const d of deltas) {
+          if (!VP.ship.isFree(x + d, y + d, r) && VP.ship.isFree(x + d, y, r) && !VP.ship.isFree(x, y + d, r)) {
+            found = { x, y, d };
+            break;
+          }
+        }
+        if (found) break;
+      }
+    }
+    if (found) break;
+  }
+  assert.ok(found, 'не нашли точку у стены для проверки');
+  const body = { x: found.x, y: found.y };
+  assert.strictEqual(M.tryMove(body, found.d, found.d, r), true);
+  assert.strictEqual(body.x, found.x + found.d, 'движение по свободной оси');
+  assert.strictEqual(body.y, found.y, 'заблокированная ось не применяется');
+});
+
+test('голос нельзя отдать за себя или мёртвого', () => {
+  const m = M.createMatch({ seed: 28, bots: 4, impostors: 1 });
+  M.startMeeting(m, { kind: 'emergency', starterId: null });
+  m.meeting.phase = 'vote';
+  const alive = m.players.filter((p) => p.alive);
+  assert.strictEqual(M.castVote(m, alive[0].id, alive[0].id), false, 'себя выбирать нельзя');
+  const victim = alive[1];
+  victim.alive = false;
+  assert.strictEqual(M.castVote(m, alive[2].id, victim.id), false, 'мёртвого выбирать нельзя');
+  assert.strictEqual(M.castVote(m, alive[2].id, alive[3].id), true, 'живого выбрать можно');
 });

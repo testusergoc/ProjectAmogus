@@ -144,6 +144,7 @@
     const seed = (Math.random() * 4294967295) >>> 0;
     S.mode = 'local';
     S.youId = 'me';
+    ui.localId = 'me';
     S.isImpostor = false;
     S.myTasks = [];
     S.ghost = null;
@@ -225,6 +226,12 @@
       ui.toast(m.message || 'Ошибка', 'bad', 3600);
     });
     net.on('toast', (m) => ui.toast(m.text || '', 'warn'));
+    net.on('taskAccepted', (m) => {
+      const t = S.myTasks.find((x) => x.uid === m.uid);
+      if (t) t.done = true;
+      VP.audio.play('task');
+    });
+    net.on('taskRejected', () => ui.toast('Слишком далеко от терминала', 'warn'));
     net.on('gameStart', (m) => onGameStart(m));
     net.on('snap', (m) => onSnapshot(m));
     net.on('chat', (m) => {
@@ -248,6 +255,7 @@
   function onGameStart(m) {
     S.mode = 'online';
     S.youId = m.youId;
+    ui.localId = m.youId;
     S.isImpostor = !!m.youAreImpostor;
     S.snap = m.match;
     S.meetingShown = false;
@@ -294,13 +302,7 @@
     if (m.events) processOnlineEvents(m.events);
     if (prev && prev.state !== m.state) onStateChange(prev.state, m.state);
     if (m.state === 'meeting' && m.meeting) {
-      if (!S.meetingShown) {
-        S.meetingShown = true;
-        ui.showMeeting(m.meeting);
-        VP.audio.play('meeting');
-      } else {
-        ui.updateMeetingPhase(m.meeting);
-      }
+      if (showOnlineMeeting(m.meeting)) VP.audio.play('meeting');
     } else if (m.state !== 'meeting' && S.meetingShown && m.state !== 'eject') {
       S.meetingShown = false;
       ui.hideMeeting();
@@ -339,6 +341,17 @@
     if (next === 'end') {
       // показать итоги
     }
+  }
+
+  function showOnlineMeeting(meeting) {
+    if (!meeting) return false;
+    if (!S.meetingShown || !ui.meetingData) {
+      S.meetingShown = true;
+      ui.showMeeting(meeting);
+      return true;
+    }
+    ui.updateMeetingPhase(meeting);
+    return false;
   }
 
   function processOnlineEvents(events) {
@@ -393,9 +406,23 @@
           break;
         }
         case 'meeting': {
-          S.meetingShown = false;
-          if (ev.meeting) { S.meetingShown = true; ui.showMeeting(ev.meeting); }
-          VP.audio.play('meeting');
+          if (showOnlineMeeting(ev.meeting)) VP.audio.play('meeting');
+          break;
+        }
+        case 'meetingState':
+        case 'votingStart': {
+          if (ev.meeting) showOnlineMeeting(ev.meeting);
+          break;
+        }
+        case 'voteCast': {
+          if (ui.meetingData) {
+            ui.meetingData.votes = Object.assign({}, ui.meetingData.votes, { [ev.voterId]: ev.targetId || 'skip' });
+            ui.updateVoteCounts(ui.meetingData);
+          }
+          break;
+        }
+        case 'o2Fixed': {
+          ui.toast('Кислород восстановлен', 'good');
           break;
         }
         case 'voteResult': {
@@ -888,7 +915,6 @@
   }
 
   function findContextPoint(me, view) {
-    const m = distance;
     const sab = view.sabotage && view.sabotage.active;
     // Аварийная кнопка
     const btn = ship.sabotagePoints.emergency;

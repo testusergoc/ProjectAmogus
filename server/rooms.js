@@ -174,13 +174,9 @@ function refreshLobby(room) {
 
 function startRoom(room) {
   if (room.state !== 'lobby' || room.clients.length === 0) return;
-  const host = room.clients.find((c) => c.id === room.hostId) || room.clients[0];
-  const U = VP.util;
   const seed = (Math.random() * 4294967295) >>> 0;
-  // Человек — локальный «pN»; боты занимают остальные места.
-  const localId = host.id;
+  // Боты занимают свободные места; реальные игроки затем подменяют их.
   const totalHumans = room.clients.length;
-  const bots = Math.max(0, Math.min(MAX_CLIENTS - totalHumans, room.settings.bots));
   const playerCount = Math.min(MAX_CLIENTS, Math.max(totalHumans + room.settings.bots, totalHumans));
   const match = M.createMatch({
     seed,
@@ -231,10 +227,9 @@ function startRoom(room) {
       type: 'gameStart',
       code: room.code,
       name: room.name,
-      seed,
       youId: c.id,
       youAreImpostor: !!(self && self.isImpostor),
-      impostors: impNames,
+      impostors: self && self.isImpostor ? impNames : [],
       humanCount: room.clients.length,
       match: serializeFullMatch(match, c.id),
       yourTasks: self ? self.tasks.map((t) => ({
@@ -243,7 +238,7 @@ function startRoom(room) {
     });
   }
   room.tickHandle = setInterval(() => tickRoom(room), TICK_MS);
-  console.log(`[room ${room.code}] старт: ${totalPlayers} игроков (людей: ${room.clients.length}), саботажники: ${impNames.join(', ')}`);
+  console.log(`[room ${room.code}] старт: ${match.players.length} игроков (людей: ${room.clients.length}), саботажники: ${impNames.join(', ')}`);
 }
 
 function applyColor(player, color, match) {
@@ -254,7 +249,7 @@ function applyColor(player, color, match) {
 }
 
 function serializeFullMatch(match, viewerId) {
-  return Object.assign(VP.serialize.buildSnapshot(match, viewerId), { seed: match.seed });
+  return VP.serialize.buildSnapshot(match, viewerId);
 }
 
 function serializeSabotage(match) { return VP.serialize.serializeSabotage(match); }
@@ -291,6 +286,7 @@ function tickRoom(room) {
         tasksTotal: M.countTasksTotal(match),
         players: match.players.map((p) => VP.serialize.serializePlayer(p, match, viewer, showAll)),
         sabotage: serializeSabotage(match),
+        meeting: serializeMeeting(match),
         events: stateMessages.filter((m) => m.toAll || m.toId === c.id || (m.toImpostors && viewer && viewer.isImpostor)),
       });
     }
@@ -321,21 +317,21 @@ function handleEvent(room, match, ev, out) {
     case 'roundStart':
       break;
     case 'kill': {
-      const killMsg = { type: 'kill', toAll: true, killerId: ev.killerId, victimId: ev.victimId, x: ev.x, y: ev.y };
-      out.push(killMsg);
+      // Убийцу не раскрываем: клиентам нужны только тело и место.
+      out.push({ type: 'kill', toAll: true, victimId: ev.victimId, x: ev.x, y: ev.y });
       out.push({ type: 'sound', toAll: true, sound: 'kill' });
       break;
     }
     case 'report': {
       const victim = ev.victimId ? M.getPlayer(match, ev.victimId) : null;
-      out.push({ type: 'meeting', toAll: true, kind: 'report', starterId: ev.byId, victimName: victim ? victim.name : null, victimId: ev.victimId });
+      out.push({ type: 'meeting', toAll: true, kind: 'report', starterId: ev.byId, victimName: victim ? victim.name : null, victimId: ev.victimId, meeting: serializeMeeting(match) });
       break;
     }
     case 'meetingStart':
       out.push({ type: 'meetingState', toAll: true, meeting: serializeMeeting(match) });
       break;
     case 'emergency':
-      out.push({ type: 'meeting', toAll: true, kind: 'emergency', starterId: ev.playerId });
+      out.push({ type: 'meeting', toAll: true, kind: 'emergency', starterId: ev.playerId, meeting: serializeMeeting(match) });
       break;
     case 'vote': {
       out.push({ type: 'voteCast', toAll: true, voterId: ev.voterId, targetId: ev.targetId });
@@ -365,13 +361,21 @@ function handleEvent(room, match, ev, out) {
     case 'sabotageFixed':
       out.push({ type: 'sabotageFixed', toAll: true, kind: ev.kind });
       break;
+    case 'o2Open':
+      out.push({ type: 'o2Open', toId: ev.playerId, pointId: ev.pointId, code: ev.code });
+      break;
+    case 'o2Fixed':
+      out.push({ type: 'o2Fixed', toAll: true, playerId: ev.playerId, pointId: ev.pointId });
+      out.push({ type: 'sound', toAll: true, sound: 'task' });
+      break;
     case 'taskDone': {
       out.push({ type: 'taskDone', toId: ev.playerId, uid: ev.uid, room: ev.room });
       out.push({ type: 'sound', toAll: true, sound: 'task' });
       break;
     }
     case 'vent':
-      out.push({ type: 'vent', toAll: true, playerId: ev.playerId, enter: ev.enter });
+      // Вентиляция — приватность саботажника: звук слышат только свои.
+      out.push({ type: 'vent', toImpostors: true, enter: ev.enter });
       break;
     case 'gameOver': {
       out.push({ type: 'gameOver', toAll: true, winner: ev.winner, reason: ev.reason });
@@ -581,4 +585,7 @@ function stats() {
   return { rooms: rooms.size, clients: clients.size };
 }
 
-module.exports = { onConnection, stats, rooms };
+module.exports = {
+  onConnection, stats, rooms,
+  _test: { startRoom, handleEvent },
+};
