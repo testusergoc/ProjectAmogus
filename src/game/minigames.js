@@ -78,12 +78,23 @@
       x += 0.19;
       y = U.clamp(y + rng.range(-0.28, 0.28), 0.2, 0.8);
     }
+    // Узлы не меняются: длины сегментов считаем один раз, а не на каждый
+    // указатель pointermove (их десятки в секунду) и не на каждый кадр.
+    const segLens = [];
+    let totalLen = 0;
+    for (let i = 0; i < nodes.length - 1; i++) {
+      const len = U.dist(nodes[i].x, nodes[i].y, nodes[i + 1].x, nodes[i + 1].y);
+      segLens.push(len);
+      totalLen += len;
+    }
     return {
       type: 'swipe',
       title: 'Сканирование',
       hint: 'Проведите по всей линии, не сходя с неё',
       solved: false, t: 0,
       nodes,
+      segLens,
+      totalLen,
       progress: 0, // 0..1 вдоль ломаной
       active: false,
       failed: 0,
@@ -91,17 +102,14 @@
       /** Ближайшая точка на ломаной: {t (0..1), dist} */
       project(px, py) {
         let acc = 0, best = { t: 0, dist: Infinity, x: 0, y: 0 };
-        let totalLen = 0;
-        for (let i = 0; i < this.nodes.length - 1; i++) totalLen += U.dist(this.nodes[i].x, this.nodes[i].y, this.nodes[i + 1].x, this.nodes[i + 1].y);
-        acc = 0;
         for (let i = 0; i < this.nodes.length - 1; i++) {
           const a = this.nodes[i], b = this.nodes[i + 1];
-          const len = U.dist(a.x, a.y, b.x, b.y);
+          const len = this.segLens[i];
           const dx = b.x - a.x, dy = b.y - a.y;
           const u = U.clamp(((px - a.x) * dx + (py - a.y) * dy) / (dx * dx + dy * dy || 1), 0, 1);
           const qx = a.x + dx * u, qy = a.y + dy * u;
           const d = U.dist(px, py, qx, qy);
-          if (d < best.dist) best = { t: (acc + len * u) / totalLen, dist: d, x: qx, y: qy };
+          if (d < best.dist) best = { t: (acc + len * u) / (this.totalLen || 1), dist: d, x: qx, y: qy };
           acc += len;
         }
         return best;
