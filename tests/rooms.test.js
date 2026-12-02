@@ -55,6 +55,43 @@ test('startRoom запускает матч и не раскрывает рол�
   }
 });
 
+test('startRoom назначает ровно одного инженера в онлайне', () => {
+  const client = fakeClient('u1', 'Хост');
+  const room = makeRoom([client]);
+  T.startRoom(room);
+  if (room.tickHandle) clearInterval(room.tickHandle);
+
+  const match = room.match;
+  const engineers = match.players.filter((p) => p.role === 'engineer');
+  assert.strictEqual(engineers.length, 1, 'в онлайн-матче есть инженер');
+  assert.strictEqual(engineers[0].isImpostor, false, 'инженер не саботажник');
+  assert.deepStrictEqual(match.engineerIds, [engineers[0].id], 'id инженера сохранён');
+});
+
+test('инженер в онлайне чинит свет издалека', () => {
+  const client = fakeClient('u1', 'Хост');
+  const room = makeRoom([client]);
+  client.room = room;
+  T.startRoom(room);
+  if (room.tickHandle) clearInterval(room.tickHandle);
+
+  const match = room.match;
+  const eng = match.players.find((p) => p.role === 'engineer');
+  assert.ok(eng, 'инженер найден');
+  match.state = globalThis.VP.match.STATE.PLAY;
+  match.sabotage.active = 'lights';
+  match.sabotage.timer = 60;
+  match.sabotage.fixed = {};
+  eng.body.x = globalThis.VP.ship.sabotagePoints.lights.x + 400;
+  eng.body.y = globalThis.VP.ship.sabotagePoints.lights.y + 400;
+
+  const actor = fakeClient(eng.id, eng.name);
+  actor.room = room;
+  T.handleMessage(actor, { type: 'action', action: { type: 'fixLights', solved: true } });
+  assert.strictEqual(match.sabotage.active, null, 'инженер починил свет издалека');
+  assert.ok(!actor.msgs.some((m) => m.type === 'actionFailed'), 'отказа не было');
+});
+
 test('handleEvent не раскрывает убийцу и вентиляцию', () => {
   const out = [];
   T.handleEvent(null, null, { type: 'kill', killerId: 'u2', victimId: 'u3', x: 10, y: 20 }, out);
