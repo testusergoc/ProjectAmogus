@@ -122,6 +122,11 @@
       setTimeout(() => tone(880, 0.28, { type: 'square', volume: 0.11 }), 600);
     },
     vent() { noise(0.4, { freq: 1400, volume: 0.35, q: 2 }); tone(300, 0.3, { type: 'sawtooth', slideTo: 140, volume: 0.14 }); },
+    // Новая реплика в чате собрания: короткий двойной сигнал.
+    ping() {
+      tone(880, 0.1, { type: 'sine', volume: 0.15 });
+      setTimeout(() => tone(1180, 0.12, { type: 'sine', volume: 0.12 }), 100);
+    },
     meeting() {
       tone(300, 0.4, { type: 'square', volume: 0.1 });
       setTimeout(() => tone(420, 0.5, { type: 'square', volume: 0.1 }), 340);
@@ -160,5 +165,10 @@
     if (c && master) master.gain.setTargetAtTime(Math.max(0, Math.min(1, v)), c.currentTime, 0.1);
   }
 
-  VP.audio = { unlock, play, setEnabled, ensure, setVolume, get enabled() { return enabled; } };
+  /** Короткий двойной сигнал: новая реплика в собрании. */
+  function ping() {
+    play('ping');
+  }
+
+  VP.audio = { unlock, play, setEnabled, ensure, setVolume, ping, get enabled() { return enabled; } };
 })(typeof window !== 'undefined' ? window : globalThis);

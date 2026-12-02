@@ -20,8 +20,9 @@
   function onKey(e, down) {
     const code = e.code;
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].indexOf(code) >= 0) e.preventDefault();
-    // Один физический keydown — одно нажатие: раньше спецклавиши попадали
-    // в очередь дважды (общий push + отдельный), и действие срабатывало повторно.
+    // Один физический keydown — одно нажатие. Раньше спецклавиши попадали в
+    // очередь дважды (общий push + отдельная строка на каждую), и действие
+    // срабатывало повторно; автоповтор клавиатуры давал третье нажатие.
     if (down && !keys[code] && !e.repeat) pressOnce.push(code);
     keys[code] = down;
   }
@@ -52,6 +53,7 @@
 
   function isDown(code) { return !!keys[code]; }
   function consumePresses() { const p = pressOnce.slice(); pressOnce.length = 0; return p; }
+  /** Забрать одно конкретное нажатие (не трогая остальные). */
   function consumePress(code) {
     const i = pressOnce.indexOf(code);
     if (i < 0) return false;

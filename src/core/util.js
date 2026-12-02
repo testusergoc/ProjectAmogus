@@ -142,7 +142,9 @@
   function formatNumber(value) {
     const n = Number(value);
     if (!Number.isFinite(n)) return '0';
-    return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+    const r = Math.round(n);
+    // Знак выносим отдельно, иначе минус «съедается» разбиением на разряды.
+    return (r < 0 ? '-' : '') + String(Math.abs(r)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
   }
 
   /** Простой кольцевой буфер среднего значения (сглаживание). */
