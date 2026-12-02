@@ -251,3 +251,30 @@ test('уменьшение ботов сбрасывает лишнего саб
   T.handleMessage(client, { type: 'settings', bots: 2 });
   assert.strictEqual(room.settings.impostors, 1, 'на 3 игроках остаётся один');
 });
+
+test('taskComplete: отказ ядра не превращается в taskAccepted', () => {
+  const client = fakeClient('u-task', 'Хост');
+  const room = makeRoom([client]);
+  client.room = room;
+  T.startRoom(room);
+  if (room.tickHandle) clearInterval(room.tickHandle);
+
+  const match = room.match;
+  const p = globalThis.VP.match.getPlayer(match, client.id);
+  const t = p.tasks[0];
+  p.body.x = t.x;
+  p.body.y = t.y;
+
+  match.state = globalThis.VP.match.STATE.MEETING;
+  client.msgs.length = 0;
+  T.handleMessage(client, { type: 'action', action: { type: 'taskComplete', uid: t.uid } });
+  assert.strictEqual(t.done, false, 'задание не закрыто');
+  assert.ok(client.msgs.some((m) => m.type === 'taskRejected'), 'пришёл taskRejected');
+  assert.ok(!client.msgs.some((m) => m.type === 'taskAccepted'), 'нет ложного taskAccepted');
+
+  match.state = globalThis.VP.match.STATE.PLAY;
+  client.msgs.length = 0;
+  T.handleMessage(client, { type: 'action', action: { type: 'taskComplete', uid: t.uid } });
+  assert.strictEqual(t.done, true, 'в игре задание закрывается');
+  assert.ok(client.msgs.some((m) => m.type === 'taskAccepted'), 'пришёл taskAccepted');
+});
