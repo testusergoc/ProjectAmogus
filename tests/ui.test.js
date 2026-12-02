@@ -510,11 +510,19 @@ test('клиент: убитый игрок становится призрак�
   assert.strictEqual(can.kill, false, 'призрак не убивает');
   assert.strictEqual(can.task, false, 'призрак не выполняет задания');
 
-  const before = { x: me.body.x, y: me.body.y };
-  window.dispatchEvent(new window.KeyboardEvent('keydown', { code: 'KeyD' }));
-  for (let i = 0; i < 40; i++) g.stepFrame(1 / 60);
-  window.dispatchEvent(new window.KeyboardEvent('keyup', { code: 'KeyD' }));
-  const moved = Math.hypot(me.body.x - before.x, me.body.y - before.y);
+  const ship = window.VP.ship;
+  let moved = 0;
+  // Спавн может упираться в стену в одном направлении: проверяем все четыре.
+  for (const code of ['KeyD', 'KeyS', 'KeyA', 'KeyW']) {
+    me.body.x = ship.spawn.x;
+    me.body.y = ship.spawn.y;
+    const before = { x: me.body.x, y: me.body.y };
+    window.dispatchEvent(new window.KeyboardEvent('keydown', { code }));
+    for (let i = 0; i < 60; i++) g.stepFrame(1 / 60);
+    window.dispatchEvent(new window.KeyboardEvent('keyup', { code }));
+    moved = Math.hypot(me.body.x - before.x, me.body.y - before.y);
+    if (moved > 20) break;
+  }
   assert.ok(moved > 20, 'призрак летает в локальной игре, сдвиг ' + moved.toFixed(1) + ' px');
 
   // HUD показывает подсказку призрака и не рисует ему кнопки действий.

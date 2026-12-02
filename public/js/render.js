@@ -573,9 +573,11 @@
         drawCorpse(ctx, p.corpseX, p.corpseY, 1, p.hex || '#888', '#333', p.killedAt, this.time);
       }
 
-      // Призраки: свой и чужие мёртвые видны полупрозрачными силуэтами,
-      // иначе после смерти игрок не понимал, что вообще происходит на экране.
-      const ghosts = view.players.filter((p) => !p.alive && p.id === view.youId);
+      // Призраки видны только призраку: свой и чужие мёртвые.
+      // Живые по-прежнему видят лишь трупы.
+      const ghosts = (view.me && view.me.ghost)
+        ? view.players.filter((p) => !p.alive)
+        : [];
       for (const g of ghosts) {
         drawGhost(ctx, g.x, g.y, g.hex || '#8ad', this.time, g.faceX || 0);
       }
