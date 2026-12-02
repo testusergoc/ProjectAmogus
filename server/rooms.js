@@ -32,6 +32,10 @@ const ACTION_WINDOW_MS = 5000;
 const MAX_ACTIONS_PER_WINDOW = 20;
 /** Сколько сервер держит место игрока после обрыва связи. */
 const RESUME_GRACE_MS = 30000;
+const AUDIT_HISTORY = 50;
+const AUDIT_KICK_SCORE = 100;
+const AUDIT_WEIGHTS = { rateLimit: 5, badAction: 2, badInput: 1, reject: 1 };
+const auditTotals = { violations: 0, kicked: 0, byKind: {} };
 
 let nextClientId = 1;
 const clients = new Map(); // conn -> client
@@ -58,6 +62,21 @@ function cleanName(raw) {
 function code() {
   const U = VP.util;
   return U.makeRoomCode(U.makeRng((Math.random() * 4294967295) >>> 0));
+}
+
+function recordAudit(client, kind, detail) {
+  if (!client) return;
+  const a = client.audit || (client.audit = { score: 0, history: [] });
+  a.score += AUDIT_WEIGHTS[kind] || 1;
+  a.history.push({ at: Date.now(), kind, detail: String(detail || '').slice(0, 80) });
+  if (a.history.length > AUDIT_HISTORY) a.history.shift();
+  auditTotals.violations++;
+  auditTotals.byKind[kind] = (auditTotals.byKind[kind] || 0) + 1;
+  if (a.score >= AUDIT_KICK_SCORE && !client.kicked) {
+    client.kicked = true;
+    auditTotals.kicked++;
+    if (client.conn && typeof client.conn.close === 'function') client.conn.close();
+  }
 }
 
 function send(client, msg) {
@@ -115,6 +134,8 @@ function makeClient(conn, hello) {
     inputSeq: 0,
     disconnected: false,
     resumeTimer: null,
+    audit: { score: 0, history: [] },
+    kicked: false,
   };
   return client;
 }
@@ -752,6 +773,9 @@ function handleMessage(client, msg) {
     case 'input': {
       const room = client.room;
       if (!room || !room.match) break;
+      for (const k of ['mx', 'my', 'faceX', 'faceY']) {
+        if (msg[k] != null && !Number.isFinite(Number(msg[k]))) recordAudit(client, 'badInput', k);
+      }
       // Раньше mx/my зажимались, а faceX/faceY — нет: Infinity проходил
       // в снапшот, оттуда в рендер и ломал картинку всем в комнате.
       client.lastInput = {
@@ -772,6 +796,7 @@ function handleMessage(client, msg) {
 }
 
 function rejectAction(client, act, msg) {
+  recordAudit(client, 'reject', act && act.type);
   send(client, { type: 'actionFailed', action: act.type, reason: msg && msg.reasonSeq });
 }
 
@@ -788,6 +813,10 @@ function allowAction(client, now) {
   return true;
 }
 
+function actType(msg) {
+  return msg && msg.action && typeof msg.action.type === 'string' ? msg.action.type : 'unknown';
+}
+
 function handleAction(client, msg) {
   const room = client.room;
   const match = room && room.match;
@@ -795,11 +824,13 @@ function handleAction(client, msg) {
   const p = M.getPlayer(match, client.id);
   if (!p) return;
   if (!allowAction(client)) {
+    recordAudit(client, 'rateLimit', actType(msg));
     send(client, { type: 'actionRateLimited', action: 'rateLimit' });
     return;
   }
   const act = msg.action;
   if (!act || typeof act !== 'object' || Array.isArray(act)) {
+    recordAudit(client, 'badAction', 'shape');
     send(client, { type: 'actionFailed', action: 'unknown' });
     return;
   }
@@ -901,7 +932,15 @@ function handleAction(client, msg) {
 }
 
 function stats() {
-  return { rooms: rooms.size, clients: clients.size };
+  return {
+    rooms: rooms.size,
+    clients: clients.size,
+    audit: {
+      violations: auditTotals.violations,
+      kicked: auditTotals.kicked,
+      byKind: Object.assign({}, auditTotals.byKind),
+    },
+  };
 }
 
 module.exports = {
