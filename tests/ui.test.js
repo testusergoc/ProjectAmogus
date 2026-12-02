@@ -199,3 +199,48 @@ test('клиент: мёртвый зритель не голосует и не 
   }
   assert.match(doc.getElementById('voteNote').textContent, /Мёртвые/);
 });
+
+test('клиент: fallback экрана итогов берёт winner из снапшота', { skip: !JSDOM && 'jsdom не установлен' }, (t) => {
+  const { window } = bootClient(t);
+  const game = window.VP.game;
+  const S = game.state;
+  const doc = window.document;
+  S.isImpostor = false;
+  S.snap = {
+    state: 'end',
+    result: { winner: 'crew', reason: 'tasks' },
+    tasksDone: 5,
+    tasksTotal: 5,
+    players: [
+      { id: 'me', name: 'Я', colorId: 'red', role: 'crew', alive: true },
+      { id: 'b1', name: 'Бот', colorId: 'blue', role: 'impostor', alive: true },
+    ],
+  };
+
+  game.showEndFromSnap();
+  assert.ok(!doc.getElementById('endScreen').classList.contains('hidden'), 'экран показан');
+  assert.strictEqual(doc.getElementById('endBadge').textContent, 'ПОБЕДА',
+    'победа экипажа не зависит от числа живых саботажников');
+  assert.strictEqual(game.ui.endShownReal, true, 'флаг установлен');
+  assert.strictEqual([...doc.getElementById('endReveal').children].length, 2);
+});
+
+test('клиент: showEnd использует роли из reveal', { skip: !JSDOM && 'jsdom не установлен' }, (t) => {
+  const { window } = bootClient(t);
+  const game = window.VP.game;
+  const S = game.state;
+  const doc = window.document;
+  S.isImpostor = false;
+  S.snap = { state: 'end', tasksDone: 0, tasksTotal: 0, players: [] };
+
+  game.showEnd({
+    winner: 'crew',
+    reason: 'tasks',
+    reveal: { players: [
+      { id: 'b1', name: 'Бот', colorId: 'blue', role: 'impostor', alive: true },
+    ] },
+  });
+  const chips = [...doc.getElementById('endReveal').children];
+  assert.strictEqual(chips.length, 1);
+  assert.ok(chips[0].classList.contains('impostor'), 'роль саботажника взята из reveal');
+});
