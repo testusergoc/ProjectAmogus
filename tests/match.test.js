@@ -633,3 +633,78 @@ test('реактор чинится только двумя живыми у па
   M.action(m, crew[1].id, { type: 'reactorPad', index: 1, holding: true });
   assert.strictEqual(m.sabotage.active, null, 'реактор починен');
 });
+
+test('импостер-бот не свидетельствует сам себя на собрании', () => {
+  // Раньше в режиме побега саботажник сканировал трупы и в 95% случаев
+  // сам же и созывал собрание по собственной жертве.
+  let selfReports = 0;
+  let total = 0;
+  for (let seed = 1; seed <= 12; seed++) {
+    const m = make(seed * 31);
+    let wasMeeting = false;
+    for (let i = 0; i < 300 * 60 && m.state !== M.STATE.END; i++) {
+      M.tick(m, M.DT, {});
+      m.events.length = 0;
+      const inMeeting = m.state === M.STATE.MEETING && !!m.meeting;
+      if (inMeeting && !wasMeeting) {
+        total++;
+        const by = m.players.find((p) => p.id === m.meeting.starterId);
+        if (by && by.isImpostor) selfReports++;
+      }
+      wasMeeting = inMeeting;
+    }
+  }
+  assert.ok(total > 0, 'собрания в матчах случаются');
+  assert.ok(selfReports / total <= 0.25,
+    'доля собраний, открытых импостером: ' + selfReports + '/' + total);
+});
+
+test('импостер-бот реально убивает, когда жертва одна', () => {
+  // Проверяем намерение, а не случайность: цель в одиночестве и рядом,
+  // кулдаун готов — бот должен напасть, а не просто бродить.
+  const m = make(77);
+  m.state = M.STATE.PLAY;
+  m.meeting = null;
+  const imp = m.players.find((p) => p.isImpostor);
+  const crew = m.players.filter((p) => p.alive && !p.isImpostor);
+  // Разводим экипаж по разным концам корабля, оставляем одну жертву рядом.
+  crew.forEach((p, i) => {
+    p.body.x = 120 + i * 40; p.body.y = 120;
+    p.ai.mode = 'task';
+  });
+  const victim = crew[0];
+  victim.body.x = imp.body.x + 10;
+  victim.body.y = imp.body.y + 6;
+  imp.killReadyAt = 0;
+  imp.ai.mode = 'idle';
+  imp.ai.killTarget = victim.id;
+
+  let killed = false;
+  for (let i = 0; i < 20 * 60 && !killed; i++) {
+    M.tick(m, M.DT, {});
+    m.events.length = 0;
+    killed = !victim.alive;
+  }
+  assert.ok(killed, 'жертва в одиночестве должна погибнуть');
+});
+
+test('реплики ботов не дублируют имя автора', () => {
+  // В шаблонах было "{a}: ...", а клиент и так печатает имя автора перед
+  // репликой — получалось «Борис Борис: я вообще не заходил туда».
+  const m = play(make(5), 45);
+  m.state = M.STATE.PLAY;
+  m.meeting = null;
+  const crew = m.players.find((p) => p.alive && !p.isImpostor);
+  const em = VP.ship.sabotagePoints.emergency;
+  crew.body.x = em.x; crew.body.y = em.y;
+  assert.strictEqual(M.action(m, crew.id, { type: 'emergency' }).ok, true);
+  assert.ok(m.meeting.chat.length > 0, 'боты что-то говорят');
+
+  for (const line of m.meeting.chat) {
+    const author = m.players.find((p) => p.id === line.fromId);
+    assert.ok(author, 'автор реплики существует');
+    assert.ok(!line.text.includes('{'), 'нет незаполненных подстановок: ' + line.text);
+    assert.ok(!line.text.startsWith(author.name + ':'),
+      'имя автора не дублируется в тексте: ' + line.text);
+  }
+});

@@ -807,11 +807,11 @@
    *  Чат и голоса ботов
    * ========================================================= */
   const CHAT_LINES = {
-    accuse: ['{a}: {b} был рядом с телом, я видел.', '{a}: Меня бесит, что {b} молчит.', '{a}: {b}, где ты был?', '{a}: Голосую за {b}, слишком тихо себя ведёт.'],
-    defend: ['{a}: Я выполнял задания, проверьте прогресс.', '{a}: Я вообще не заходил туда.', '{a}: Меня подставляют, серьёзно.'],
-    skip: ['{a}: Недостаточно данных, пропускаю.', '{a}: Давайте пропустим и просто поиграем.', '{a}: Никого не заметил.'],
-    witness: ['{a}: Видел, как {b} выходил из вентиляции!', '{a}: {b} и {c} вместе пошли в сторону {room}.'],
-    panic: ['{a}: Реактор! Кто-нибудь, бегите туда!', '{a}: Свет вырубило, сидите на месте.'],
+    accuse: ['{b} был рядом с телом, я видел.', 'Меня бесит, что {b} молчит.', '{b}, где ты был?', 'Голосую за {b}, слишком тихо себя ведёт.'],
+    defend: ['Я выполнял задания, проверьте прогресс.', 'Я вообще не заходил туда.', 'Меня подставляют, серьёзно.'],
+    skip: ['Недостаточно данных, пропускаю.', 'Давайте пропустим и просто поиграем.', 'Никого не заметил.'],
+    witness: ['Видел, как {b} выходил из вентиляции!', '{b} и {c} вместе пошли в сторону {room}.'],
+    panic: ['Реактор! Кто-нибудь, бегите туда!', 'Свет вырубило, сидите на месте.'],
   };
 
   function fill(tpl, vars) {
@@ -837,22 +837,25 @@
       if (target && bot.isImpostor) {
         // Саботажник подставляет «мирного» подозреваемого.
         const scapegoat = match.rng.pick(others.filter((q) => !q.isImpostor).length ? others.filter((q) => !q.isImpostor) : others);
-        pool = CHAT_LINES.accuse; vars = { a: bot.name, b: scapegoat.name };
+        pool = CHAT_LINES.accuse; vars = { b: scapegoat.name };
       } else if (target && (r < 0.45 || bot.ai.sawVent)) {
         const imp = match.players.find((q) => q.isImpostor && q.alive && q !== bot);
-        if (imp && bot.ai.sawVent) { pool = CHAT_LINES.witness; vars = { a: bot.name, b: imp.name, c: match.rng.pick(alive).name, room: bot.ai.sawVentRoom || 'трюм' }; }
-        else { pool = CHAT_LINES.accuse; vars = { a: bot.name, b: target.name }; }
+        if (imp && bot.ai.sawVent) { pool = CHAT_LINES.witness; vars = { b: imp.name, c: match.rng.pick(alive).name, room: bot.ai.sawVentRoom || 'трюм' }; }
+        else { pool = CHAT_LINES.accuse; vars = { b: target.name }; }
       } else if (r < 0.7) {
-        pool = CHAT_LINES.defend; vars = { a: bot.name };
+        pool = CHAT_LINES.defend; vars = {};
       } else {
-        pool = CHAT_LINES.skip; vars = { a: bot.name };
+        pool = CHAT_LINES.skip; vars = {};
       }
       m.chat.push({ fromId: bot.id, text: fill(match.rng.pick(pool), vars) });
     }
     // Реакция на саботаж до собрания.
     if (match.sabotage.active) {
-      const others = alive.filter((p) => !p.bot ? false : true);
-      if (others.length) m.chat.push({ fromId: match.rng.pick(others).id, text: fill(match.rng.pick(CHAT_LINES.panic), { a: match.rng.pick(others).name }) });
+      const others = alive.filter((p) => p.bot);
+      if (others.length) {
+        const author = match.rng.pick(others);
+        m.chat.push({ fromId: author.id, text: match.rng.pick(CHAT_LINES.panic) });
+      }
     }
     m.chat = m.chat.slice(0, 8);
   }
@@ -892,7 +895,9 @@
     if (!p.alive) return;
 
     // Поиск трупа: увидели в радиусе обзора — идём к нему и отчитываемся.
-    if (!p.venting && match.state === STATE.PLAY) {
+    // Побег с места убийства важнее: саботажник не должен «находить» свой труп.
+    const fleeing = ai.mode === 'flee' || ai.mode === 'escape';
+    if (!p.venting && !fleeing && match.state === STATE.PLAY) {
       if (ai.reportTargetId) {
         const c = getPlayer(match, ai.reportTargetId);
         if (!c || c.alive || c.reported) ai.reportTargetId = null;
@@ -901,6 +906,8 @@
         ai.corpseScanAt = match.time + 0.45;
         for (const q of match.players) {
           if (q.alive || q.reported) continue;
+          // Саботажник, решивший не сдавать труп, больше к нему не возвращается.
+          if (p.isImpostor && (ai.ignoredCorpses || []).indexOf(q.id) !== -1) continue;
           const d = Math.hypot(q.corpseX - body.x, q.corpseY - body.y);
           if (d > 320) continue;
           if (!ship.hasLineOfSight(body.x, body.y, q.corpseX, q.corpseY, { step: 18 })) continue;
@@ -913,12 +920,22 @@
         const d = Math.hypot(c.corpseX - body.x, c.corpseY - body.y);
         if (d < B.reportDistance - 10) {
           // Импостеры «находят» трупы редко — только ради алиби.
-          if (!p.isImpostor || match.rng.chance(0.35)) {
+          // Решение принимается ОДИН раз при подходе: раньше chance(0.35)
+          // вызывался каждый тик и импостер сдавал собственный труп почти
+          // всегда (95% собраний в ботовых матчах открывал саботажник).
+          if (!p.isImpostor) {
             ai.reportTargetId = null;
             body.moving = false;
             tryReport(match, p);
             return;
           }
+          ai.reportTargetId = null;
+          if (match.rng.chance(0.55)) {
+            body.moving = false;
+            tryReport(match, p);
+            return;
+          }
+          ai.ignoredCorpses = (ai.ignoredCorpses || []).concat([c.id]).slice(-8);
         } else {
           moveAlong(match, p, { x: c.corpseX, y: c.corpseY }, 1.05);
           return;
@@ -945,7 +962,6 @@
       case 'reactor': botReactor(match, p, dt); break;
       case 'o2': botO2(match, p, dt); break;
       case 'fixLights': botFixLights(match, p, dt); break;
-      case 'hunt': botHunt(match, p, dt); break;
       case 'flee': botFlee(match, p, dt); break;
       case 'escape': botEscape(match, p, dt); break;
       case 'meetingGoal': botIdleWalk(match, p, dt); break;
@@ -1157,7 +1173,12 @@
       for (const c of candidates) {
         const d = Math.hypot(c.body.x - p.body.x, c.body.y - p.body.y);
         // приоритет — одиночки (нет союзников рядом)
-        const allies = match.players.filter((q) => q.alive && !q.isImpostor && q !== c && Math.hypot(q.body.x - c.body.x, q.body.y - c.body.y) < 170).length;
+        // Одиночку видно только по линии взгляда — как в реальной игре.
+        const allies = match.players.filter((q) => {
+          if (!q.alive || q.isImpostor || q === c) return false;
+          if (Math.hypot(q.body.x - c.body.x, q.body.y - c.body.y) >= 170) return false;
+          return ship.hasLineOfSight(q.body.x, q.body.y, c.body.x, c.body.y, { step: 18 });
+        }).length;
         const score = d * 0.6 + allies * 420 + (c.ai.mode === 'task' ? 0 : 200);
         if (score < bestScore) { bestScore = score; best = c; }
       }
@@ -1168,10 +1189,19 @@
     if (!target || !target.alive) { botIdleWalk(match, p, dt); return; }
     const d = Math.hypot(target.body.x - p.body.x, target.body.y - p.body.y);
     // Слишком людно — ждём или уходим в вентиляцию.
-    const witnesses = match.players.filter((q) => q.alive && !q.isImpostor && q !== target && Math.hypot(q.body.x - p.body.x, q.body.y - p.body.y) < 190);
+    // Свидетель — только тот, кто реально видит убийство: раньше в расчёт
+    // шли все в радиусе 190 px, включая стоящих за стеной, и саботажник
+    // почти никогда не решался напасть.
+    const witnesses = match.players.filter((q) => {
+      if (!q.alive || q.isImpostor || q === target) return false;
+      if (Math.hypot(q.body.x - p.body.x, q.body.y - p.body.y) >= 190) return false;
+      return ship.hasLineOfSight(q.body.x, q.body.y, p.body.x, p.body.y, { step: 18 });
+    });
     if (witnesses.length > 0 && d > B.killDistance) {
       const v = nearestVent(match, p);
-      if (v && match.time > p.venting && !p.venting && match.rng.chance(0.15)) {
+      // Было `match.time > p.venting`: сравнение числа с булевым флагом,
+      // условие выполнялось всегда. Нужен кулдаун вентиляции.
+      if (v && !p.venting && match.time >= p.ventCooldownUntil && match.rng.chance(0.15)) {
         enterVent(match, p, v);
         p.ai.mode = 'escape';
         return;
@@ -1202,14 +1232,6 @@
       if (d < 150 && d < bestD) { best = v; bestD = d; }
     }
     return best;
-  }
-
-  function botHunt(match, p, dt) {
-    // Догоняем цель.
-    const target = p.ai.killTarget && getPlayer(match, p.ai.killTarget);
-    if (!target || !target.alive) { p.ai.mode = 'idle'; return; }
-    moveAlong(match, p, target.body, 1.2);
-    if (Math.hypot(target.body.x - p.body.x, target.body.y - p.body.y) < B.killDistance * 0.9) tryKill(match, p);
   }
 
   function botFlee(match, p, dt) {
