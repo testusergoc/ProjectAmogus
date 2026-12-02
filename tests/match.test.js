@@ -512,11 +512,13 @@ test('задание нельзя закрыть издалека', () => {
   const p = m.players.find((x) => !x.isImpostor && x.alive);
   const t = p.tasks[0];
 
+  // Уводим игрока в противоположный угол.
   p.body.x = t.x + 400;
   p.body.y = t.y + 400;
   assert.strictEqual(M.action(m, p.id, { type: 'taskComplete', uid: t.uid }).ok, false, 'издалека нельзя');
   assert.strictEqual(t.done, false);
 
+  // У терминала — можно.
   p.body.x = t.x + 5;
   p.body.y = t.y + 5;
   assert.strictEqual(M.action(m, p.id, { type: 'taskComplete', uid: t.uid }).ok, true);

@@ -775,7 +775,10 @@
   }
 
   function completeTask(match, p, uid) {
-    if (!p || !p.alive || match.state !== STATE.PLAY) return false;
+    if (!p || !p.alive) return false;
+    // Ядро тоже проверяет дистанцию: сервер дублирует это, но локальная
+    // игра и будущие клиенты идут напрямую в action().
+    if (match.state !== STATE.PLAY) return false;
     const t = (p.tasks || []).find((x) => x.uid === uid);
     if (!t || t.done) return false;
     if (Math.hypot((t.x || 0) - p.body.x, (t.y || 0) - p.body.y) > B.taskDistance * 1.35) return false;
@@ -792,8 +795,11 @@
     if (!p || !p.alive) return false;
     const t = (p.tasks || []).find((x) => x.uid === uid);
     if (!t || t.done) return false;
+    // Принимаем только числа: null/NaN/объект ломали прогресс и счётчики UI.
+    // Number() здесь нельзя — он превращает null в 0, а '0.5' в 0.5.
     if (typeof progress !== 'number' || !Number.isFinite(progress)) return false;
-    t.progress = U.clamp(progress, 0, 1);
+    const value = progress;
+    t.progress = U.clamp(value, 0, 1);
     return true;
   }
 

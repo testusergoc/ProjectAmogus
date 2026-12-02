@@ -589,6 +589,8 @@ function handleAction(client, msg) {
       if (!t || t.done) break;
       const range = VP.data.BALANCE.taskDistance * 1.35;
       if (Math.hypot(t.x - p.body.x, t.y - p.body.y) > range) { send(client, { type: 'taskRejected', uid: act.uid }); break; }
+      // Ядро тоже валидирует задание (дистанция, состояние матча, живость):
+      // без проверки res.ok клиент получал taskAccepted на отказ.
       const res = M.action(match, client.id, { type: 'taskComplete', uid: act.uid });
       if (!res.ok) { send(client, { type: 'taskRejected', uid: act.uid }); break; }
       send(client, { type: 'taskAccepted', uid: act.uid, tasksDone: M.countTasksDone(match), tasksTotal: M.countTasksTotal(match) });
