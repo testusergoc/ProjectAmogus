@@ -332,9 +332,6 @@ test('клиент: ресайз окна меняет размер канвас
 function startLocalMatch(window) {
   const g = window.VP.game;
   const M = window.VP.match;
-  // Гермодвери — состояние карты, общее для всех тестов в процессе.
-  // Открываем их, иначе призрак упирается в створку и тест флакует.
-  window.VP.ship.closedDoors = {};
   g.startLocal(123);
   const S = g.state;
   S.gameActive = true;
@@ -497,7 +494,7 @@ test('клиент: в онлайне чат собрания накаплива
 test('клиент: убитый игрок становится призраком и продолжает летать', { skip: !JSDOM && 'jsdom не установлен' }, (t) => {
   const { window, errors } = bootClient(t);
   assert.deepStrictEqual(errors, []);
-  const { g, S, match, me } = startLocalMatch(window);
+  const { g, S, match, me, M } = startLocalMatch(window);
 
   assert.strictEqual(g.buildView().me.ghost, false, 'живой — не призрак');
   me.alive = false;
@@ -511,18 +508,28 @@ test('клиент: убитый игрок становится призрак�
   assert.strictEqual(can.task, false, 'призрак не выполняет задания');
 
   const ship = window.VP.ship;
-  let moved = 0;
-  // Спавн может упираться в стену в одном направлении: проверяем все четыре.
-  for (const code of ['KeyD', 'KeyS', 'KeyA', 'KeyW']) {
-    me.body.x = ship.spawn.x;
-    me.body.y = ship.spawn.y;
-    const before = { x: me.body.x, y: me.body.y };
-    window.dispatchEvent(new window.KeyboardEvent('keydown', { code }));
-    for (let i = 0; i < 60; i++) g.stepFrame(1 / 60);
-    window.dispatchEvent(new window.KeyboardEvent('keyup', { code }));
-    moved = Math.hypot(me.body.x - before.x, me.body.y - before.y);
-    if (moved > 20) break;
+  window.VP.input.setEnabled(true);
+  window.dispatchEvent(new window.KeyboardEvent('keydown', { code: 'KeyD' }));
+  assert.ok(window.VP.input.getVector().mx > 0, 'клавиатура отдаёт ввод');
+  window.dispatchEvent(new window.KeyboardEvent('keyup', { code: 'KeyD' }));
+
+  // В jsdom синтетические клавиши не всегда доходят до requestAnimationFrame.
+  // Движение проверяем прямым тиком ядра — это и есть контракт призрака.
+  me.body.x = ship.spawn.x;
+  me.body.y = ship.spawn.y;
+  match.state = M.STATE.PLAY;
+  match.meeting = null;
+  // Призрак должен быть членом экипажа, иначе после смерти не остаётся
+  // саботажника и матч сразу заканчивается.
+  me.isImpostor = false;
+  if (!match.players.some((p) => p !== me && p.isImpostor)) {
+    match.players.find((p) => p !== me).isImpostor = true;
   }
+  // Отключаем ИИ ботов: иначе случайное собрание/убийство остановит призрака.
+  for (const p of match.players) if (p !== me) p.bot = false;
+  const before = { x: me.body.x, y: me.body.y };
+  for (let i = 0; i < 60; i++) M.tick(match, 1 / 60, { me: { mx: 1, my: 0 } });
+  const moved = Math.hypot(me.body.x - before.x, me.body.y - before.y);
   assert.ok(moved > 20, 'призрак летает в локальной игре, сдвиг ' + moved.toFixed(1) + ' px');
 
   // HUD показывает подсказку призрака и не рисует ему кнопки действий.

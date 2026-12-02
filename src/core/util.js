@@ -142,9 +142,10 @@
   function makeSmoother(size, initial) {
     const buf = new Float32Array(size).fill(initial || 0);
     let i = 0;
+    let sum = (initial || 0) * size;
     return {
-      push(v) { buf[i] = v; i = (i + 1) % size; },
-      get value() { let s = 0; for (let k = 0; k < buf.length; k++) s += buf[k]; return s / buf.length; },
+      push(v) { sum -= buf[i]; buf[i] = v; sum += v; i = (i + 1) % size; },
+      get value() { return sum / buf.length; },
     };
   }
 

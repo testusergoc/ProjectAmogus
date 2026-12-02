@@ -25,46 +25,6 @@
    * Призрак: полупрозрачный силуэт с волной снизу. Свой призрак рисуется
    * ярче, чтобы не терялся среди декора.
    */
-  /**
-   * Гермодверь. Запертая перекрывает проём: яркая створка с поперечными
-   * рёбрами и красной подсветкой, открытая — едва заметный контур.
-   */
-  function drawDoor(ctx, door, closed, time) {
-    const t = time || 0;
-    ctx.save();
-    if (!closed) {
-      ctx.globalAlpha = 0.22;
-      ctx.strokeStyle = '#8fb6d0';
-      ctx.lineWidth = 1;
-      ctx.setLineDash([5, 6]);
-      ctx.strokeRect(door.x, door.y, door.w, door.h);
-      ctx.restore();
-      return;
-    }
-    // Створка: металл с рёбрами и пульсирующей красной кромкой.
-    ctx.globalAlpha = 0.95;
-    const g = ctx.createLinearGradient(door.x, door.y, door.x + door.w, door.y);
-    g.addColorStop(0, '#5a6472');
-    g.addColorStop(0.5, '#8b97a8');
-    g.addColorStop(1, '#5a6472');
-    ctx.fillStyle = g;
-    ctx.fillRect(door.x, door.y, door.w, door.h);
-    ctx.strokeStyle = 'rgba(255,90,110,' + (0.55 + Math.sin(t * 5) * 0.25).toFixed(3) + ')';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(door.x - 1, door.y - 1, door.w + 2, door.h + 2);
-    ctx.globalAlpha = 0.5;
-    ctx.strokeStyle = '#1b222c';
-    ctx.lineWidth = 1;
-    for (let i = 1; i < 4; i++) {
-      const yy = door.y + (door.h / 4) * i;
-      ctx.beginPath();
-      ctx.moveTo(door.x, yy);
-      ctx.lineTo(door.x + door.w, yy);
-      ctx.stroke();
-    }
-    ctx.restore();
-  }
-
   function drawGhost(ctx, x, y, hex, time, faceX) {
     const t = time || 0;
     ctx.save();
@@ -556,12 +516,6 @@
       // Точки заданий (только свои)
       if (view.showTasks && view.tasks) {
         for (const t of view.tasks) drawTaskPoint(ctx, t, this.time);
-      }
-
-      // Гермодвери: открытые — пунктир в проёме, запертые — стальная створка.
-      const closedDoors = (view.sabotage && view.sabotage.doors) || [];
-      for (const d of ship.doors) {
-        drawDoor(ctx, d, closedDoors.indexOf(d.id) !== -1, this.time);
       }
 
       // Вентиляционные вылеты

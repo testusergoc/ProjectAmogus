@@ -104,9 +104,6 @@
    * ========================================================= */
   function createMatch(opts) {
     opts = opts || {};
-    // Двери живут в общем состоянии карты: новый матч обязан открыть всё,
-    // что могло остаться запертым от предыдущего.
-    ship.closedDoors = {};
     const seed = opts.seed == null ? (Math.random() * 4294967295) >>> 0 : opts.seed;
     const match = {
       seed,
@@ -124,7 +121,7 @@
         bots: opts.bots == null ? 7 : opts.bots,
         playerName: opts.playerName || 'Игрок',
       },
-      sabotage: { active: null, timer: 0, fixed: {}, pads: [false, false], o2: {}, doors: [] },
+      sabotage: { active: null, timer: 0, fixed: {}, pads: [false, false], o2: {} },
       o2Codes: {},
       meeting: null,
       ejection: null,
@@ -271,12 +268,15 @@
   function tryMove(body, dx, dy, radius) {
     let nx = body.x + dx, ny = body.y + dy;
     if (ship.isFree(nx, ny, radius)) { body.x = nx; body.y = ny; return true; }
-    if (ship.isFree(body.x + dx, body.y, radius)) { body.x += dx; return true; }
-    if (ship.isFree(body.x, body.y + dy, radius)) { body.y += dy; return true; }
+    // Нулевая ось всегда «свободна»: без проверки dx/dy функция возвращала
+    // true, хотя тело не сдвинулось.
+    if (dx !== 0 && ship.isFree(body.x + dx, body.y, radius)) { body.x += dx; return true; }
+    if (dy !== 0 && ship.isFree(body.x, body.y + dy, radius)) { body.y += dy; return true; }
     // Микроскольжение вдоль стен, чтобы не залипать на углах.
-    const sx = Math.sign(dx) * 0.5, sy = Math.sign(dy) * 0.5;
-    if (ship.isFree(body.x + sx, body.y, radius)) { body.x += sx; }
-    if (ship.isFree(body.x, body.y + sy, radius)) { body.y += sy; }
+    const sx = dx !== 0 ? Math.sign(dx) * 0.5 : 0;
+    const sy = dy !== 0 ? Math.sign(dy) * 0.5 : 0;
+    if (sx !== 0 && ship.isFree(body.x + sx, body.y, radius)) { body.x += sx; }
+    if (sy !== 0 && ship.isFree(body.x, body.y + sy, radius)) { body.y += sy; }
     return false;
   }
 
@@ -406,7 +406,9 @@
     if (match.sabotage.active === 'o2' && match.sabotage.timer <= 0) return endGame(match, 'impostor', 'o2');
     if (impsAlive === 0) return endGame(match, 'crew', 'kills');
     if (crewAlive === 0) return endGame(match, 'impostor', 'wiped');
-    if (impsAlive >= crewAlive && crewAlive > 0 && match.players.filter((p) => p.alive).length > 3) {
+    // 1 саботажник против 1 члена экипажа — уже победа саботажника.
+    // Старое условие > 3 оставляло такие матчи без победы до таймера.
+    if (impsAlive >= crewAlive && crewAlive > 0 && match.players.filter((p) => p.alive).length > 1) {
       return endGame(match, 'impostor', 'majority');
     }
     if (match.roundTimer <= 0) return endGame(match, 'crew', 'time');
@@ -543,13 +545,11 @@
     if (match.sabotage.active) return false;
     const def = VP.data.SABOTAGES.find((s) => s.id === kind);
     if (!def) return false;
-    if (kind === 'doors') return sabotageDoors(match, p, def);
     match.sabotage.active = kind;
     match.sabotage.timer = def.time;
     match.sabotage.fixed = {};
     match.sabotage.pads = [false, false];
     match.o2Codes = {};
-    match.sabotage.doors = [];
     if (kind === 'o2') {
       match.o2Codes = { 'o2-a': code(4, match), 'o2-b': code(4, match) };
       match.sabotage.fixed = { 'o2-a': false, 'o2-b': false };
@@ -558,42 +558,6 @@
     p.sabotageReadyAt = match.time + B.sabotageCooldown;
     pushEvent(match, { type: 'sabotage', kind, byId: p.id });
     return true;
-  }
-
-  /**
-   * Гермодвери запирают до doorsMaxClosed отсеков рядом с саботажником.
-   * Дверь не ломает системы: она меняет маршруты и запирает жертву в комнате.
-   */
-  function sabotageDoors(match, p, def) {
-    const candidates = ship.doors
-      .map((d) => ({ d, dist: Math.hypot(d.x + d.w / 2 - p.body.x, d.y + d.h / 2 - p.body.y) }))
-      .sort((a, b) => a.dist - b.dist)
-      .slice(0, B.doorsMaxClosed || 2);
-    if (!candidates.length) return false;
-    match.sabotage.active = 'doors';
-    match.sabotage.timer = def.time;
-    match.sabotage.fixed = {};
-    match.sabotage.doors = candidates.map((c) => c.d.id);
-    for (const id of match.sabotage.doors) ship.closedDoors[id] = true;
-    p.sabotageReadyAt = match.time + B.sabotageCooldown;
-    pushEvent(match, { type: 'sabotage', kind: 'doors', byId: p.id, doors: match.sabotage.doors.slice() });
-    return true;
-  }
-
-  /** Открыть все двери, запертые саботажем. */
-  function clearDoors(match) {
-    const ids = (match.sabotage && match.sabotage.doors) || [];
-    for (const id of ids) delete ship.closedDoors[id];
-    if (match.sabotage) match.sabotage.doors = [];
-  }
-
-  /**
-   * Двери открываются сами по таймеру. Отдельного ремонта нет: их нельзя
-   * «починить», можно только переждать или обойти — в этом и смысл.
-   */
-  function tickDoors(match) {
-    if (match.sabotage.active !== 'doors') return;
-    if (match.sabotage.timer <= 0) clearSabotage(match);
   }
 
   function code(n, match) {
@@ -615,15 +579,11 @@
     if (s.active === 'o2') {
       if (s.fixed['o2-a'] && s.fixed['o2-b']) { clearSabotage(match); return; }
     }
-    if (s.active === 'doors') tickDoors(match);
   }
 
   function clearSabotage(match) {
     if (!match.sabotage.active) return;
     const kind = match.sabotage.active;
-    // Двери нельзя оставить запертыми после завершения саботажа:
-    // иначе проход в отсек пропадает до конца матча.
-    if (kind === 'doors') clearDoors(match);
     match.sabotage.active = null;
     match.sabotage.timer = 0;
     pushEvent(match, { type: 'sabotageFixed', kind });
@@ -783,7 +743,7 @@
     const m = match.meeting;
     if (!m || m.phase !== 'vote') return false;
     const voter = getPlayer(match, voterId);
-    if (!voter || (!voter.alive && !match.meeting.allowDead)) return false;
+    if (!voter || !voter.alive) return false;
     if (voter.deadVoted) return false;
     if (targetId) {
       const target = getPlayer(match, targetId);
@@ -831,7 +791,8 @@
       if (tally[pid] > max) { max = tally[pid]; winners = [pid]; }
       else if (tally[pid] === max) winners.push(pid);
     }
-    const ejected = (winners.length === 1 && max > skip) ? winners[0] : null;
+    // Один голос не должен изгонять: минимум два голоса.
+    const ejected = (winners.length === 1 && max > skip && max >= 2) ? winners[0] : null;
     m.result = { tally, skip, ejected, max };
     m.phase = 'done';
     pushEvent(match, { type: 'voteResult', ...m.result });
@@ -1214,7 +1175,13 @@
     const remaining = p.tasks.filter((t) => !t.done);
     if (!task || task.done) {
       if (remaining.length === 0) { botIdleWalk(match, p, dt); return; }
-      task = ai.task = remaining[0];
+      // Ближайшая задача экономит путь и делает ботов полезнее.
+      let best = remaining[0], bestD = Infinity;
+      for (const t of remaining) {
+        const d = Math.hypot(t.x - p.body.x, t.y - p.body.y);
+        if (d < bestD) { bestD = d; best = t; }
+      }
+      task = ai.task = best;
       ai.taskDoneAt = 0;
       ai.repathAt = 0;
     }
@@ -1439,7 +1406,6 @@
 
   /** Старт раунда: снять заставку. */
   function beginRound(match) {
-    ship.closedDoors = {};
     if (match.state !== STATE.INTRO) return false;
     setState(match, STATE.PLAY);
     pushEvent(match, { type: 'roundStart' });

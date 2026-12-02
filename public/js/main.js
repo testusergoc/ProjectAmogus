@@ -157,11 +157,9 @@
   /* =========================================================
    *  Локальная игра (в браузере, с ботами)
    * ========================================================= */
-  function startLocal(fixedSeed) {
+  function startLocal() {
     VP.audio.unlock();
-    // Сид фиксируется только для воспроизводимых прогонов (тесты, отладка):
-    // в обычной игре каждая смена должна быть новой.
-    const seed = fixedSeed == null ? (Math.random() * 4294967295) >>> 0 : (fixedSeed >>> 0);
+    const seed = (Math.random() * 4294967295) >>> 0;
     S.mode = 'local';
     S.youId = 'me';
     ui.localId = 'me';
@@ -273,6 +271,9 @@
       VP.audio.play('task');
     });
     net.on('taskRejected', () => ui.toast('Слишком далеко от терминала', 'warn'));
+    net.on('actionRateLimited', () => {
+      ui.toast('Слишком много действий подряд. Подождите немного.', 'warn', 1800);
+    });
     net.on('actionFailed', (m) => {
       // Раньше сервер сообщал об отказе, а клиент молчал — игрок не понимал,
       // почему убийство или голос не сработали.
@@ -759,12 +760,7 @@
       view.tasksDone = M.countTasksDone(match);
       view.tasksTotal = M.countTasksTotal(match);
       view.lightsOut = M.isLightsOut(match);
-      view.sabotage = {
-        active: match.sabotage.active,
-        timer: match.sabotage.timer,
-        fixed: match.sabotage.fixed,
-        doors: (match.sabotage.doors || []).slice(),
-      };
+      view.sabotage = { active: match.sabotage.active, timer: match.sabotage.timer, fixed: match.sabotage.fixed };
       const me = M.getLocal(match);
       for (const p of match.players) {
         const dead = !p.alive;
