@@ -321,3 +321,108 @@ test('клиент: ресайз окна меняет размер канвас
   await new Promise((resolve) => setTimeout(resolve, 250));
   assert.strictEqual(r.quality, 1, 'качество вернулось на 1');
 });
+
+/* ============================================================
+ *  Регресс: собрание не должно отбирать управление и чат.
+ *  Оба бага нашлись в живой игре: после закрытия окна собрания
+ *  игрок переставал ходить, а реплика в чат не появлялась.
+ * ============================================================ */
+
+// Собираем локальный матч так же, как его собирает startLocal().
+function startLocalMatch(window) {
+  const g = window.VP.game;
+  const M = window.VP.match;
+  g.startLocal(123);
+  const S = g.state;
+  S.gameActive = true;
+  g.ui.screen = 'game';
+  g.ui.hideRole();
+  M.beginRound(S.match);
+  const match = S.match;
+  const me = M.getLocal(match);
+  match.state = M.STATE.PLAY;
+  match.meeting = null;
+  // Мышь/джойстик в jsdom не двигают — включаем клавиатуру как bindKeys().
+  window.VP.input.setEnabled(true);
+  return { g, M, S, match, me };
+}
+
+test('клиент: после собрания управление возвращается (локальная игра)', { skip: !JSDOM && 'jsdom не установлен' }, (t) => {
+  const { window, errors } = bootClient(t);
+  assert.deepStrictEqual(errors, []);
+  const { g, M, match, me } = startLocalMatch(window);
+  const ui = g.ui;
+  const ship = window.VP.ship;
+
+  // Экстренное собрание у кнопки.
+  me.body.x = ship.sabotagePoints.emergency.x;
+  me.body.y = ship.sabotagePoints.emergency.y;
+  assert.ok(M.action(match, 'me', { type: 'emergency' }).ok, 'собрание началось');
+  g.stepFrame(1 / 60);
+  assert.ok(ui.meetingData, 'окно собрания открыто');
+  assert.ok(me.alive, 'до голосования игрок жив');
+
+  // Докручиваем собрание и выброс до возврата в игру.
+  let guard = 0;
+  while (match.state !== M.STATE.PLAY && guard++ < 20000) {
+    g.stepFrame(1 / 60);
+    if (match.state === M.STATE.END) break;
+  }
+  assert.strictEqual(match.state, M.STATE.PLAY, 'матч вернулся в игру');
+  // Главное: залипшее окно собрания блокировало и ввод, и клики.
+  assert.strictEqual(ui.meetingData, null, 'meetingData сброшен');
+  assert.ok(window.document.getElementById('meetingScreen').classList.contains('hidden'), 'экран собрания скрыт');
+  assert.ok(window.document.getElementById('ejectScreen').classList.contains('hidden'), 'экран выброса скрыт');
+
+  const before = { x: me.body.x, y: me.body.y };
+  window.dispatchEvent(new window.KeyboardEvent('keydown', { code: 'KeyW' }));
+  for (let i = 0; i < 30; i++) g.stepFrame(1 / 60);
+  window.dispatchEvent(new window.KeyboardEvent('keyup', { code: 'KeyW' }));
+  const moved = Math.hypot(me.body.x - before.x, me.body.y - before.y);
+  assert.ok(moved > 5, 'после собрания игрок снова ходит, сдвиг ' + moved.toFixed(1) + ' px');
+});
+
+test('клиент: реплика в чат собрания доходит до окна и до ботов (локальная игра)', { skip: !JSDOM && 'jsdom не установлен' }, (t) => {
+  const { window, errors } = bootClient(t);
+  assert.deepStrictEqual(errors, []);
+  const { g, M, match, me } = startLocalMatch(window);
+  const ui = g.ui;
+  const doc = window.document;
+
+  me.body.x = window.VP.ship.sabotagePoints.emergency.x;
+  me.body.y = window.VP.ship.sabotagePoints.emergency.y;
+  M.action(match, 'me', { type: 'emergency' });
+  g.stepFrame(1 / 60);
+  assert.ok(ui.meetingData, 'окно собрания открыто');
+
+  doc.getElementById('chatInput').value = 'я был в реакторе';
+  doc.getElementById('chatSend').click();
+
+  const mine = match.meeting.chat.filter((c) => c.fromId === 'me' && c.text === 'я был в реакторе');
+  assert.strictEqual(mine.length, 1, 'сообщение попало в чат матча (его видят боты)');
+  assert.strictEqual(doc.getElementById('chatInput').value, '', 'поле ввода очищено');
+  assert.ok(doc.getElementById('meetingChat').textContent.includes('я был в реакторе'), 'сообщение видно в окне собрания');
+  // Отправитель подписан своим именем, а не прочерком.
+  assert.ok(!doc.getElementById('meetingChat').textContent.includes('— я был в реакторе'), 'у сообщения есть автор');
+});
+
+test('клиент: чат собрания не пускает мёртвых и не плодит пустые строки', { skip: !JSDOM && 'jsdom не установлен' }, (t) => {
+  const { window, errors } = bootClient(t);
+  assert.deepStrictEqual(errors, []);
+  const { M, match, me } = startLocalMatch(window);
+  me.body.x = window.VP.ship.sabotagePoints.emergency.x;
+  me.body.y = window.VP.ship.sabotagePoints.emergency.y;
+  assert.ok(M.action(match, 'me', { type: 'emergency' }).ok, 'собрание началось');
+  const before = match.meeting.chat.length;
+
+  assert.strictEqual(M.sendMeetingChat(match, 'me', '   '), false, 'пробелы отбрасываются');
+  assert.strictEqual(M.sendMeetingChat(match, 'нет-такого', 'привет'), false, 'неизвестный игрок отбрасывается');
+  me.alive = false;
+  assert.strictEqual(M.sendMeetingChat(match, 'me', 'привет'), false, 'мёртвый говорить не может');
+  me.alive = true;
+
+  assert.strictEqual(M.sendMeetingChat(match, 'me', 'x'.repeat(200)), true, 'длинное сообщение принимается');
+  const last = match.meeting.chat[match.meeting.chat.length - 1];
+  assert.strictEqual(last.text.length, 140, 'длина как на сервере — 140 символов');
+  assert.strictEqual(match.meeting.chat.length, before + 1, 'пустые и чужие не добавились');
+});

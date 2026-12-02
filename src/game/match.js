@@ -13,6 +13,8 @@
   U; // (используется ниже в шаблонах)
   const ship = VP.ship;
   const B = VP.data.BALANCE;
+  // Скользящее окно реплик в собрании: то же число, что CHAT_WINDOW на сервере.
+  const MEETING_CHAT_LIMIT = 30;
 
   const TAU = Math.PI * 2;
   const TICK_RATE = 60;
@@ -641,6 +643,24 @@
     }
   }
 
+  /**
+   * Реплика игрока в чат собрания. В локальной игре сервера нет, поэтому
+   * сюда же приходит и текст интерфейса — без этого сообщение уходило только
+   * в закадровый лог и не появлялось в окне собрания.
+   * Мёртвые говорить не могут, длина ограничена как на сервере.
+   */
+  function sendMeetingChat(match, playerId, text) {
+    const m = match && match.meeting;
+    if (!m) return false;
+    const p = getPlayer(match, playerId);
+    if (!p || !p.alive) return false;
+    const clean = String(text == null ? '' : text).trim().slice(0, 140);
+    if (!clean) return false;
+    m.chat.push({ fromId: p.id, text: clean, name: p.name });
+    if (m.chat.length > MEETING_CHAT_LIMIT) m.chat.splice(0, m.chat.length - MEETING_CHAT_LIMIT);
+    return true;
+  }
+
   function castVote(match, voterId, targetId) {
     const m = match.meeting;
     if (!m || m.phase !== 'vote') return false;
@@ -862,7 +882,7 @@
         m.chat.push({ fromId: author.id, text: match.rng.pick(CHAT_LINES.panic) });
       }
     }
-    m.chat = m.chat.slice(0, 8);
+    m.chat = m.chat.slice(0, MEETING_CHAT_LIMIT);
   }
 
   function botVotes(match) {
@@ -1324,7 +1344,7 @@
     STATE, DT, TICK_RATE, ROUND_SECONDS, MAX_PLAYERS,
     aliveCrew, aliveImpostors, countTasksTotal, countTasksDone,
     tryKill, tryReport, isLightsOut, nearestCorpse, canVent, tryMove,
-    castVote, useEmergency, startMeeting, resolveVotes,
+    castVote, useEmergency, startMeeting, resolveVotes, sendMeetingChat,
     setReactorPad, fixLights, solveO2, enterO2,
     SABOTAGES: VP.data.SABOTAGES,
     setHost, beginRound, serializeFor, eventsSplice, pushEvent, setState, endGame,
