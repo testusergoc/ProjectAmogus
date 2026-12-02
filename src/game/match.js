@@ -1025,7 +1025,8 @@
       // Выбираем ближайшую оставшуюся задачу, а не первую по списку.
       let best = remaining[0], bestD = Infinity;
       for (const t of remaining) {
-        const d = Math.hypot(t.x - p.body.x, t.y - p.body.y);
+        const dx = t.x - p.body.x, dy = t.y - p.body.y;
+        const d = dx * dx + dy * dy;
         if (d < bestD) { bestD = d; best = t; }
       }
       task = ai.task = best;
