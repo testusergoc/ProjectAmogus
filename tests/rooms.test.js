@@ -355,3 +355,38 @@ test('ввод: Infinity и NaN не проходят в lastInput', () => {
   assert.strictEqual(client.lastInput.faceY, 1, '1e9 зажат в 1');
   assert.strictEqual(client.inputSeq, 42);
 });
+
+test('tickRoom догоняет отставание реального времени', () => {
+  // Раньше цикл всегда делал ровно один шаг ядра: при просадке event loop
+  // 10-минутный таймер раунда растягивался на все 30 минут задержки.
+  const client = fakeClient('u1', 'Хост');
+  const room = makeRoom([client]);
+  T.startRoom(room);
+  if (room.tickHandle) clearInterval(room.tickHandle);
+  const m = room.match;
+  const base = Date.now();
+
+  const start = m.time;
+  T.tickRoom(room, base);
+  const oneStep = m.time - start;
+  assert.ok(oneStep > 0 && oneStep < 0.05, 'обычный тик — один шаг: ' + oneStep);
+
+  // Отставание 100 мс — ядро догоняет несколькими шагами.
+  const t1 = m.time;
+  T.tickRoom(room, base + 100);
+  const caught = m.time - t1;
+  assert.ok(caught > oneStep * 1.5, 'отставание догоняется: ' + caught);
+  assert.ok(caught <= oneStep * 5, 'но не больше MAX_CATCHUP_STEPS: ' + caught);
+
+  // Огромная пауза: часы матча идут по реальному времени, а не по кадрам.
+  const t2 = m.time;
+  const timer2 = m.roundTimer;
+  T.tickRoom(room, base + 5000);
+  assert.ok(m.time - t2 > 4.5, 'пятисекундная пауза сдвигает часы: ' + (m.time - t2));
+  assert.ok(timer2 - m.roundTimer > 4.5, 'таймер раунда тоже сдвинут');
+
+  // Часы назад не откатывают матч.
+  const t3 = m.time;
+  T.tickRoom(room, base - 1000);
+  assert.ok(m.time - t3 < 0.05, 'отрицательная дельта не откатывает время');
+});

@@ -319,15 +319,52 @@ function filterEventsFor(events, match, viewerId) {
   return events.filter((m) => m.toAll || (m.toId && m.toId === viewerId) || (m.toImpostors && viewer && viewer.isImpostor));
 }
 
-function tickRoom(room) {
+/** Максимум тиков за один вызов: защита от «догоняющей» смерти event loop. */
+const MAX_CATCHUP_STEPS = 4;
+/** Отставание больше этого считаем потерей времени, а не работой. */
+const MAX_LAG_SECONDS = 2;
+
+/**
+ * Сколько шагов ядра нужно сделать, чтобы догнать реальное время.
+ * Возвращает { steps, lagSeconds }.
+ */
+function catchupPlan(room, now) {
+  const nowMs = now == null ? Date.now() : now;
+  const last = room.lastTickAt || nowMs;
+  const lagSeconds = Math.max(0, (nowMs - last) / 1000);
+  const steps = Math.min(MAX_CATCHUP_STEPS, Math.floor(lagSeconds / M.DT));
+  return { steps, lagSeconds };
+}
+
+function tickRoom(room, now) {
   const match = room.match;
   if (!match) return;
+  const nowMs = now == null ? Date.now() : now;
+  // План считаем ДО перезаписи lastTickAt, иначе отставание всегда 0.
+  const plan = catchupPlan(room, nowMs);
+  room.lastTickAt = nowMs;
   const inputs = {};
   for (const c of room.clients) {
     const p = M.getPlayer(match, c.id);
     if (p && p.alive) inputs[c.id] = c.lastInput;
   }
-  M.tick(match, M.DT, inputs);
+  // Ядро считает время тиками. Если event loop просел, тикать один раз
+  // недостаточно: таймер раунда растянется вместе с задержкой. Догоняем
+  // ограниченным числом шагов, а совсем большое отставание (пауза, отладка,
+  // SIGSTOP) честно сдвигает часы матча, чтобы таймеры шли по реальному
+  // времени, а не по счётчику кадров.
+  const steps = Math.max(1, plan.steps);
+  for (let i = 0; i < steps; i++) M.tick(match, M.DT, inputs);
+  if (plan.lagSeconds > MAX_LAG_SECONDS) {
+    const lost = plan.lagSeconds - steps * M.DT;
+    match.time += lost;
+    match.roundTimer = Math.max(0, match.roundTimer - lost);
+    for (const p of match.players) {
+      p.killReadyAt = Math.max(p.killReadyAt, match.time);
+      p.ventCooldownUntil = Math.max(p.ventCooldownUntil, match.time);
+      p.sabotageReadyAt = Math.max(p.sabotageReadyAt, match.time);
+    }
+  }
   room.snapshotFrame++;
   const events = match.events.splice(0, match.events.length);
   const stateMessages = [];
