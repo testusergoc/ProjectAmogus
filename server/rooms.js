@@ -30,10 +30,13 @@ const SNAPSHOT_EVERY = 2; // кадров
 const MAX_CLIENTS = 10;
 const ACTION_WINDOW_MS = 5000;
 const MAX_ACTIONS_PER_WINDOW = 20;
+/** Сколько сервер держит место игрока после обрыва связи. */
+const RESUME_GRACE_MS = 30000;
 
 let nextClientId = 1;
 const clients = new Map(); // conn -> client
 const rooms = new Map();   // code -> room
+const sessions = new Map(); // resume token -> client
 
 const ADJ = ['ГИПЕР', 'ТИХИЙ', 'ЗЛОЙ', 'НЕМОЙ', 'СТАЛЬНОЙ', 'ПУСТОЙ', 'СКРЫТЫЙ', 'ДРЕВНИЙ', 'СВЕТЛЫЙ', 'ХОЛОДНЫЙ'];
 const NOUN = ['ВАКУУМ', 'ГЕЛИОС', 'НЕБУЛА', 'КВАЗАР', 'ПУЛЬСАР', 'ОРБИТА', 'ПРИЗРАК', 'КОМЕТА', 'АСТРА', 'ДРЕЙФ'];
@@ -102,6 +105,7 @@ function makeClient(conn, hello) {
   const name = cleanName(hello && hello.name) || 'Гость-' + rng.int(10, 99);
   const client = {
     id: 'u' + (nextClientId++),
+    token: 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 9),
     conn,
     name,
     colorId: (hello && hello.colorId) || color.id,
@@ -109,8 +113,20 @@ function makeClient(conn, hello) {
     room: null,
     lastInput: { mx: 0, my: 0, faceX: 0, faceY: 1 },
     inputSeq: 0,
+    disconnected: false,
+    resumeTimer: null,
   };
   return client;
+}
+
+function sendSession(client) {
+  if (!client.room) return;
+  send(client, {
+    type: 'session',
+    token: client.token,
+    roomCode: client.room.code,
+    playerId: client.id,
+  });
 }
 
 /* =========================================================
@@ -194,16 +210,21 @@ function joinRoom(client, room) {
   client.room = room;
   room.clients.push(client);
   if (!room.hostId || !room.clients.find((c) => c.id === room.hostId)) room.hostId = client.id;
+  sessions.set(client.token, client);
   broadcast(room, { type: 'toast', text: client.name + ' присоединился' }, client.id);
   refreshLobby(room);
+  sendSession(client);
   return true;
 }
 
 function leaveRoom(client) {
   const room = client.room;
   if (!room) return;
+  if (client.resumeTimer) { clearTimeout(client.resumeTimer); client.resumeTimer = null; }
+  sessions.delete(client.token);
   room.clients = room.clients.filter((c) => c !== client);
   client.room = null;
+  client.disconnected = false;
   if (room.clients.length === 0) {
     stopRoom(room);
     rooms.delete(room.code);
@@ -224,6 +245,65 @@ function leaveRoom(client) {
   refreshLobby(room);
 }
 
+/**
+ * Обрыв связи не выкидывает из матча сразу: держим место RESUME_GRACE_MS,
+ * чтобы клиент успел переподключиться и получить полный снапшот.
+ */
+function disconnectClient(client) {
+  const room = client.room;
+  if (!room) return;
+  client.disconnected = true;
+  client.conn = null;
+  client.lastInput = { mx: 0, my: 0, faceX: 0, faceY: 1 };
+  if (room.match) {
+    const p = M.getPlayer(room.match, client.id);
+    if (p) p.disconnected = true;
+  }
+  if (client.resumeTimer) clearTimeout(client.resumeTimer);
+  client.resumeTimer = setTimeout(() => {
+    client.resumeTimer = null;
+    if (client.room) leaveRoom(client);
+    sessions.delete(client.token);
+  }, RESUME_GRACE_MS);
+  broadcast(room, { type: 'toast', text: client.name + ' переподключается' });
+}
+
+/** Пересадить старую сессию на новое соединение и вернуть полный матч. */
+function resumeClient(client, token) {
+  const old = sessions.get(String(token || ''));
+  if (!old || !old.room || !old.disconnected) return false;
+  const room = old.room;
+  const idx = room.clients.indexOf(old);
+  if (idx < 0) return false;
+  if (client.room) leaveRoom(client);
+  if (old.resumeTimer) { clearTimeout(old.resumeTimer); old.resumeTimer = null; }
+  room.clients[idx] = client;
+  client.id = old.id;
+  client.name = old.name;
+  client.colorId = old.colorId;
+  client.ready = old.ready;
+  client.token = old.token;
+  client.actionTimes = old.actionTimes;
+  client.lastInput = old.lastInput;
+  client.chatBucket = old.chatBucket;
+  client.room = room;
+  client.disconnected = false;
+  old.room = null;
+  old.conn = null;
+  old.disconnected = true;
+  sessions.set(client.token, client);
+  if (room.match) {
+    const p = M.getPlayer(room.match, client.id);
+    if (p) p.disconnected = false;
+    sendGameStart(room, client, true);
+  } else {
+    refreshLobby(room);
+  }
+  sendSession(client);
+  send(client, { type: 'resumed', code: room.code });
+  return true;
+}
+
 function refreshLobby(room) {
   if (room.state !== 'lobby') return;
   for (const c of room.clients) send(c, lobbyPayload(room, c.id));
@@ -231,6 +311,30 @@ function refreshLobby(room) {
 
 function maxImpostors(playerCount) {
   return playerCount >= 5 ? 2 : 1;
+}
+
+function gameStartPayload(room, client, resumed) {
+  const match = room.match;
+  const self = M.getPlayer(match, client.id);
+  const impNames = match.players.filter((p) => p.isImpostor).map((p) => p.name);
+  return {
+    type: 'gameStart',
+    code: room.code,
+    name: room.name,
+    youId: client.id,
+    youAreImpostor: !!(self && self.isImpostor),
+    impostors: self && self.isImpostor ? impNames : [],
+    humanCount: room.clients.filter((c) => !c.disconnected).length,
+    resumed: !!resumed,
+    match: serializeFullMatch(match, client.id),
+    yourTasks: self ? self.tasks.map((t) => ({
+      uid: t.uid, point: t.point, room: t.room, x: t.x, y: t.y, type: t.type, name: t.name, done: t.done,
+    })) : [],
+  };
+}
+
+function sendGameStart(room, client, resumed) {
+  send(client, gameStartPayload(room, client, resumed));
 }
 
 function startRoom(room) {
@@ -298,22 +402,7 @@ function startRoom(room) {
   room.state = 'playing';
   room.startAt = Date.now();
   const impNames = match.players.filter((p) => p.isImpostor).map((p) => p.name);
-  for (const c of room.clients) {
-    const self = M.getPlayer(match, c.id);
-    send(c, {
-      type: 'gameStart',
-      code: room.code,
-      name: room.name,
-      youId: c.id,
-      youAreImpostor: !!(self && self.isImpostor),
-      impostors: self && self.isImpostor ? impNames : [],
-      humanCount: room.clients.length,
-      match: serializeFullMatch(match, c.id),
-      yourTasks: self ? self.tasks.map((t) => ({
-        uid: t.uid, point: t.point, room: t.room, x: t.x, y: t.y, type: t.type, name: t.name, done: t.done,
-      })) : [],
-    });
-  }
+  for (const c of room.clients) sendGameStart(room, c, false);
   room.tickHandle = setInterval(() => tickRoom(room), TICK_MS);
   console.log(`[room ${room.code}] старт: ${match.players.length} игроков (людей: ${room.clients.length}), саботажники: ${impNames.join(', ')}`);
 }
@@ -564,7 +653,8 @@ function onConnection(conn) {
   });
 
   conn.on('close', () => {
-    leaveRoom(client);
+    if (client.room) disconnectClient(client);
+    else sessions.delete(client.token);
     clients.delete(conn);
   });
 }
@@ -591,6 +681,10 @@ function handleMessage(client, msg) {
       if (room.state !== 'lobby') { send(client, { type: 'error', message: 'Игра уже идёт. Попробуйте позже.' }); break; }
       if (client.room) leaveRoom(client);
       joinRoom(client, room);
+      break;
+    }
+    case 'resume': {
+      if (!resumeClient(client, msg.token)) send(client, { type: 'resumeFailed' });
       break;
     }
     case 'leave':
@@ -780,5 +874,5 @@ function stats() {
 
 module.exports = {
   onConnection, stats, rooms,
-  _test: { startRoom, tickRoom, handleMessage, handleEvent, filterEventsFor, finishRound },
+  _test: { startRoom, tickRoom, handleMessage, handleEvent, filterEventsFor, finishRound, disconnectClient },
 };

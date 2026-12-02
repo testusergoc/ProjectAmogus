@@ -623,3 +623,34 @@ test('онлайн: два клиента видят движение, чат и
   assert.ok(c1.msgs.length > n, 'первый клиент продолжает получать сообщения');
   assert.ok(p2, 'второй игрок остаётся в матче как бот/зритель');
 });
+
+test('онлайн: переподключение возвращает игрока в идущий матч', () => {
+  const c1 = fakeClient('u1', 'Хост');
+  c1.token = 'tok-resume-1';
+  T.handleMessage(c1, { type: 'create' });
+  const room = c1.room;
+  assert.ok(room, 'комната создана');
+  const session = c1.msgs.find((m) => m.type === 'session');
+  assert.ok(session && session.token, 'клиент получил токен сессии');
+  T.startRoom(room);
+  if (room.tickHandle) clearInterval(room.tickHandle);
+  const oldId = c1.id;
+
+  T.disconnectClient(c1);
+  assert.strictEqual(c1.conn, null, 'старое соединение отключено');
+  assert.ok(room.clients.includes(c1), 'место в комнате сохранено на время grace');
+
+  const c2 = fakeClient('tmp', 'Хост');
+  c2.token = 'tok-resume-2';
+  T.handleMessage(c2, { type: 'resume', token: session.token });
+  assert.strictEqual(c2.id, oldId, 'новое соединение получило старый id');
+  assert.ok(room.clients.includes(c2), 'новое соединение в комнате');
+  assert.ok(!room.clients.includes(c1), 'старый объект убран');
+  const gs = c2.msgs.find((m) => m.type === 'gameStart');
+  assert.ok(gs, 'после resume пришёл полный gameStart');
+  assert.strictEqual(gs.resumed, true, 'gameStart помечен как resumed');
+  assert.ok(gs.match && gs.match.players.length > 0, 'снапшот матча передан');
+  const p = globalThis.VP.match.getPlayer(room.match, oldId);
+  assert.strictEqual(p.disconnected, false, 'игрок снова подключён');
+  T.handleMessage(c2, { type: 'leave' });
+});

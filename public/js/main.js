@@ -53,6 +53,8 @@
     lastFrame: 0,
     netInputTimer: 0,
     soundsEnabled: true,
+    resumeToken: null,
+    reconnecting: false,
   };
 
   const renderer = new VP.render.Renderer(document.getElementById('game'));
@@ -225,29 +227,51 @@
    * ========================================================= */
   function initNet() {
     const net = VP.net;
+    function resetOnline() {
+      S.mode = null;
+      S.gameActive = false;
+      S.onlineLobby = null;
+      S.isHost = false;
+      S.match = null;
+      S.snap = null;
+      S.resumeToken = null;
+      S.reconnecting = false;
+      ui.hideMeeting();
+      ui.hideEnd();
+      if (ui.screen === 'game' || ui.screen === 'lobby') ui.showScreen('menu');
+    }
     net.on('connected', () => {
       ui.setConnStatus('● онлайн: соединение активно', 'ok');
       net.setProfile(S.myName, S.myColorId);
+      if (S.reconnecting) {
+        if (S.resumeToken) net.send({ type: 'resume', token: S.resumeToken });
+        else resetOnline();
+      }
     });
     net.on('disconnected', () => {
       ui.setConnStatus('● соединение потеряно, переподключение…', 'bad');
-      // Сервер при обрыве убирает клиента из комнаты и помечает его
-      // «выпавшим». Без сброса после переподключения игрок остаётся на
-      // экране матча, но его уже нет в комнате: действия молча отбрасываются.
+      // Место в комнате держится на сервере; экран матча не сбрасываем,
+      // иначе после восстановления игрок потеряет контекст.
       if (S.mode === 'online') {
-        S.mode = null;
+        S.reconnecting = true;
         S.gameActive = false;
-        S.onlineLobby = null;
-        S.isHost = false;
-        S.match = null;
-        S.snap = null;
-        ui.hideMeeting();
-        ui.hideEnd();
-        if (ui.screen === 'game' || ui.screen === 'lobby') ui.showScreen('menu');
         ui.toast('Связь с сервером потеряна. Переподключение…', 'bad', 4200);
       }
     });
-    net.on('offline', () => ui.setConnStatus('● нет связи с сервером. Доступна локальная игра.', 'bad'));
+    net.on('offline', () => {
+      ui.setConnStatus('● нет связи с сервером. Доступна локальная игра.', 'bad');
+      if (S.reconnecting) resetOnline();
+    });
+    net.on('session', (m) => { S.resumeToken = m.token || S.resumeToken; });
+    net.on('resumed', () => {
+      S.reconnecting = false;
+      ui.setConnStatus('● онлайн: соединение активно', 'ok');
+      ui.toast('Связь восстановлена', 'good', 2200);
+    });
+    net.on('resumeFailed', () => {
+      ui.toast('Не удалось вернуться в комнату. Войдите заново.', 'bad', 4200);
+      resetOnline();
+    });
     net.on('hello', () => net.setProfile(S.myName, S.myColorId));
     net.on('profile', (m) => {
       S.youId = m.id;
@@ -261,7 +285,7 @@
       ui.showScreen('lobby');
       ui.updateLobby(m);
     });
-    net.on('left', () => { S.mode = null; ui.showScreen('menu'); });
+    net.on('left', () => { S.resumeToken = null; S.mode = null; ui.showScreen('menu'); });
     net.on('error', (m) => {
       ui.setConnStatus('● ' + (m.message || 'ошибка'), 'bad');
       ui.toast(m.message || 'Ошибка', 'bad', 3600);
@@ -357,10 +381,18 @@
     // Роль берём из снапшота: инженер — не тайная роль и приходит всем.
     const mine = (S.snap && (S.snap.players || []).find((p) => p.id === S.youId)) || null;
     ui.role = S.isImpostor ? 'impostor' : (mine && mine.role) || 'crew';
-    ui.showRole(ui.role, partners, () => {
+    if (m.resumed) {
+      // После переподключения роль уже известна: не показываем карточку заново.
+      S.reconnecting = false;
       S.gameActive = true;
+      ui.hideRole();
       if (S.ghost) { renderer.cam.x = S.ghost.x; renderer.cam.y = S.ghost.y; }
-    });
+    } else {
+      ui.showRole(ui.role, partners, () => {
+        S.gameActive = true;
+        if (S.ghost) { renderer.cam.x = S.ghost.x; renderer.cam.y = S.ghost.y; }
+      });
+    }
   }
 
   function onSnapshot(m) {

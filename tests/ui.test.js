@@ -583,3 +583,36 @@ test('клиент: карточка и метка роли показывают
   assert.ok(doc.getElementById('roleCard').classList.contains('impostor'));
   assert.ok(!doc.getElementById('roleCard').classList.contains('engineer'), 'класс инженера снят');
 });
+
+test('клиент: после обрыва отправляет resume и не теряет снапшот', { skip: !JSDOM && 'jsdom не установлен' }, async (t) => {
+  const { window, errors } = bootClient(t);
+  assert.deepStrictEqual(errors, []);
+  if (window.document.readyState === 'loading') {
+    await new Promise((resolve) => window.document.addEventListener('DOMContentLoaded', resolve, { once: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+  const g = window.VP.game;
+  g.state.mode = 'online';
+  const snap = { state: 'play', players: [{ id: 'me', x: 1, y: 2 }] };
+  g.state.snap = snap;
+
+  const sent = [];
+  let sock = null;
+  window.WebSocket = function () {
+    sock = { sent, send(raw) { sent.push(JSON.parse(raw)); }, close() {}, addEventListener() {}, readyState: 1, onopen: null, onmessage: null, onclose: null };
+    return sock;
+  };
+  window.WebSocket.OPEN = 1;
+  window.VP.net.connect('Я');
+  assert.ok(sock, 'сокет создан');
+  sock.onmessage({ data: JSON.stringify({ type: 'session', token: 'tok-42' }) });
+  sock.onclose();
+  assert.strictEqual(g.state.reconnecting, true, 'клиент ждёт переподключения');
+  assert.strictEqual(g.state.snap, snap, 'снапшот не сброшен при обрыве');
+
+  window.VP.net.connect('Я');
+  assert.ok(sock, 'новый сокет создан');
+  sock.onopen();
+  assert.ok(sent.some((m) => m.type === 'resume' && m.token === 'tok-42'), 'resume отправлен с токеном: ' + JSON.stringify(sent));
+  window.VP.net.close();
+});
