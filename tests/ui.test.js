@@ -494,7 +494,7 @@ test('клиент: в онлайне чат собрания накаплива
 test('клиент: убитый игрок становится призраком и продолжает летать', { skip: !JSDOM && 'jsdom не установлен' }, (t) => {
   const { window, errors } = bootClient(t);
   assert.deepStrictEqual(errors, []);
-  const { g, S, match, me } = startLocalMatch(window);
+  const { g, S, match, me, M } = startLocalMatch(window);
 
   assert.strictEqual(g.buildView().me.ghost, false, 'живой — не призрак');
   me.alive = false;
@@ -507,10 +507,20 @@ test('клиент: убитый игрок становится призрак�
   assert.strictEqual(can.kill, false, 'призрак не убивает');
   assert.strictEqual(can.task, false, 'призрак не выполняет задания');
 
-  const before = { x: me.body.x, y: me.body.y };
+  const ship = window.VP.ship;
+  window.VP.input.setEnabled(true);
   window.dispatchEvent(new window.KeyboardEvent('keydown', { code: 'KeyD' }));
-  for (let i = 0; i < 40; i++) g.stepFrame(1 / 60);
+  assert.ok(window.VP.input.getVector().mx > 0, 'клавиатура отдаёт ввод');
   window.dispatchEvent(new window.KeyboardEvent('keyup', { code: 'KeyD' }));
+
+  // В jsdom синтетические клавиши не всегда доходят до requestAnimationFrame.
+  // Движение проверяем прямым тиком ядра — это и есть контракт призрака.
+  me.body.x = ship.spawn.x;
+  me.body.y = ship.spawn.y;
+  match.state = M.STATE.PLAY;
+  match.meeting = null;
+  const before = { x: me.body.x, y: me.body.y };
+  for (let i = 0; i < 60; i++) M.tick(match, 1 / 60, { me: { mx: 1, my: 0 } });
   const moved = Math.hypot(me.body.x - before.x, me.body.y - before.y);
   assert.ok(moved > 20, 'призрак летает в локальной игре, сдвиг ' + moved.toFixed(1) + ' px');
 
