@@ -107,8 +107,11 @@
     },
     amIImpostor: () => S.isImpostor,
     onAgain: () => {
-      if (S.mode === 'online') VP.net.send({ type: 'start' });
-      else startLocal();
+      if (S.mode === 'online') {
+        VP.net.send({ type: 'start' });
+        ui.hideEnd();
+        ui.showScreen('lobby');
+      } else startLocal();
     },
     onToMenu: () => {
       S.mode = null;
@@ -218,6 +221,7 @@
       S.mode = 'online';
       S.onlineLobby = m;
       S.youId = (m.players.find((p) => p.self) || {}).id || S.youId;
+      S.isHost = !!m.hostId && m.hostId === S.youId;
       ui.showScreen('lobby');
       ui.updateLobby(m);
     });
@@ -640,7 +644,9 @@
         'Заданий': ((S.snap && S.snap.tasksDone) || 0) + '/' + ((S.snap && S.snap.tasksTotal) || 0),
         'Саботажников': players.filter((p) => p.role === 'impostor').length,
       },
-      canAgain: false,
+      // В локальной игре раунд перезапускает кнопка, в онлайне — только хост:
+      // остальным сервер всё равно не даст стартовать (startRoom проверяет hostId).
+      canAgain: S.mode === 'local' || !!S.isHost,
     });
     if (win) VP.audio.play('win'); else VP.audio.play('lose');
   }
