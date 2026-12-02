@@ -24,13 +24,25 @@ jobs:
             node --check "$f" || { echo "::error file=$f::Синтаксическая ошибка"; fail=1; }
           done < <(find src public/js server tools tests -name '*.js' -type f)
           exit $fail
-      - name: Юнит-тесты
+      - name: jsdom@24 для UI-тестов (только dev, рантайм без зависимостей; 24 — последняя ветка с поддержкой Node 18)
+        run: npm i --no-save --no-audit --no-fund jsdom@24
+      - name: Юнит- и интеграционные тесты
         run: node --test tests/*.test.js
       - name: Проверка загрузки сервера
+        # Явный PID и опрос вместо sleep: если сервер не поднялся за 10 с,
+        # шаг падает с его логом, а не с загадочным обрывом.
         run: |
-          PORT=8099 node server/index.js & sleep 2
-          curl -sf http://localhost:8099/api/health > /dev/null && echo "сервер отвечает"
-          kill %1
+          PORT=8099 node server/index.js > server.log 2>&1 &
+          SRV=$!
+          ok=0
+          for i in $(seq 1 50); do
+            if curl -sf http://127.0.0.1:8099/api/health > /dev/null; then ok=1; break; fi
+            sleep 0.2
+          done
+          kill $SRV 2>/dev/null || true
+          wait $SRV 2>/dev/null || true
+          if [ "$ok" != "1" ]; then echo "::error::сервер не ответил на /api/health"; cat server.log; exit 1; fi
+          echo "сервер отвечает"
 
   forge-smoke:
     name: ИИ-фабрика (mock-модель, без сети)

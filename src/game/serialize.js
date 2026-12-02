@@ -23,7 +23,11 @@
       walkPhase: Math.round((p.body.walkPhase || 0) * 100) / 100,
       moving: !!p.body.moving,
       alive: !!p.alive,
-      role: reveal ? (p.isImpostor ? 'impostor' : 'crew') : 'unknown',
+      // Инженер виден всем: это не тайная роль, а полезная информация
+      // для экипажа (кто чинит) и для саботажника (кого убивать первым).
+      role: p.isImpostor
+        ? (reveal ? 'impostor' : 'unknown')
+        : (p.role === VP.data.ROLE.ENGINEER ? 'engineer' : (reveal ? 'crew' : 'unknown')),
       venting: viewer && p.id === viewer.id ? !!p.venting : false,
       hidden: !!p.venting && !(viewer && p.id === viewer.id),
       corpseX: p.alive ? null : Math.round(p.corpseX),
@@ -58,6 +62,7 @@
   function serializeMeeting(match, viewerId) {
     const m = match.meeting;
     if (!m) return null;
+    const viewer = viewerId ? match.players.find((p) => p.id === viewerId) : null;
     return {
       kind: m.kind,
       starterId: m.starterId,
@@ -69,6 +74,8 @@
       // Полный список голосов остаётся на сервере; клиент видит только счётчики.
       tally: tallyVotes(m.votes),
       myVote: viewerId ? (m.votes[viewerId] || null) : null,
+      youId: viewerId || null,
+      youAlive: viewer ? !!viewer.alive : null,
       votedCount: m.votedCount,
       result: m.result || null,
       alive: match.players.filter((p) => p.alive).map((p) => p.id),
@@ -93,6 +100,7 @@
       players: match.players.map((p) => serializePlayer(p, match, viewer, showAll)),
       sabotage: serializeSabotage(match),
       impostorIds: showAll ? match.impostorIds.slice() : [],
+      result: match.result ? { winner: match.result.winner, reason: match.result.reason } : null,
       meeting: serializeMeeting(match, viewerId),
     };
   }

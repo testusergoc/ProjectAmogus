@@ -13,6 +13,7 @@
   let manualClose = false;
   let pending = [];
   let profile = { name: '', colorId: null };
+  let reconnectTimer = 0;
 
   function emit(type, data) {
     const l = listeners[type];
@@ -28,6 +29,9 @@
 
   function connect() {
     manualClose = false;
+    // Старый таймер переподключения больше не нужен: иначе два цикла
+    // держат по сокету и дублируют hello.
+    if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = 0; }
     try { socket = new WebSocket(url()); } catch (e) { emit('offline'); return; }
     socket.onopen = () => {
       connected = true;
@@ -49,7 +53,13 @@
       if (manualClose) return;
       reconnectAttempts++;
       if (reconnectAttempts > 6) { emit('offline'); return; }
-      setTimeout(connect, Math.min(6000, 600 * reconnectAttempts));
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      reconnectTimer = setTimeout(() => {
+        reconnectTimer = 0;
+        // Пока таймер тикал, пользователь мог уйти в меню.
+        if (manualClose) return;
+        connect();
+      }, Math.min(6000, 600 * reconnectAttempts));
     };
     socket.onerror = () => { /* onclose обработает */ };
   }
@@ -79,6 +89,9 @@
 
   function close() {
     manualClose = true;
+    if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = 0; }
+    reconnectAttempts = 0;
+    pending = [];
     if (socket) socket.close();
     connected = false;
   }
@@ -87,5 +100,7 @@
     connect, send, on, setProfile, close,
     get connected() { return connected; },
     get profile() { return profile; },
+    // Для тестов: доступ к текущему сокету, чтобы прогнать боевой onmessage.
+    __testSocket: () => socket,
   };
 })(typeof window !== 'undefined' ? window : globalThis);
