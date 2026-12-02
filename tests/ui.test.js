@@ -294,3 +294,30 @@ test('клиент: панель реактора не крутит кадры �
   const before = pending.length;
   assert.strictEqual(before, 0, 'очередь кадров пуста');
 });
+
+test('клиент: ресайз окна меняет размер канваса', { skip: !JSDOM && 'jsdom не установлен' }, async (t) => {
+  // renderer.resize() вызывался только один раз в boot(): после поворота
+  // телефона канвас оставался старого размера, а карта — обрезанной.
+  const { window, errors } = bootClient(t);
+  assert.deepStrictEqual(errors, [], 'модули загрузились без ошибок');
+  const r = window.VP.game.renderer;
+  const canvas = r.canvas;
+
+  // jsdom по умолчанию 1024×768; меняем «окно» и шлём resize.
+  Object.defineProperty(window, 'innerWidth', { value: 500, configurable: true });
+  Object.defineProperty(window, 'innerHeight', { value: 900, configurable: true });
+  window.dispatchEvent(new window.Event('resize'));
+
+  await new Promise((resolve) => setTimeout(resolve, 250));
+  assert.strictEqual(r.w, 500, 'ширина рендерера обновилась');
+  assert.strictEqual(r.h, 900, 'высота рендерера обновилась');
+  assert.strictEqual(canvas.style.width, '500px', 'канвас растянут по ширине');
+  assert.strictEqual(canvas.style.height, '900px', 'канвас растянут по высоте');
+  assert.strictEqual(r.quality, 0.85, 'качество пересчитано для узкого экрана');
+
+  // И обратно: широкое окно возвращает полное качество.
+  Object.defineProperty(window, 'innerWidth', { value: 1400, configurable: true });
+  window.dispatchEvent(new window.Event('resize'));
+  await new Promise((resolve) => setTimeout(resolve, 250));
+  assert.strictEqual(r.quality, 1, 'качество вернулось на 1');
+});

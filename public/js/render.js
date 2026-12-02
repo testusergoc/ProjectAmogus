@@ -178,6 +178,9 @@
     resize() {
       const w = root.innerWidth, h = root.innerHeight;
       this.w = w; this.h = h;
+      // quality задавался только в конструкторе: после поворота телефона
+      // или растягивания окна он оставался от стартового размера.
+      this.quality = w < 700 ? 0.85 : 1;
       this.canvas.width = Math.floor(w * this.dpr);
       this.canvas.height = Math.floor(h * this.dpr);
       this.canvas.style.width = w + 'px';
