@@ -509,6 +509,7 @@
           if (idx >= 0 && idx < 4) t.toggle(idx);
           break;
         }
+        case 'cleaning': t.click(x, y); break;
         case 'o2code': this.o2Press(x, y); break;
         default: break;
       }
@@ -601,6 +602,7 @@
         case 'asteroids': this.drawAsteroids(ctx, w, h, P, t); break;
         case 'simon': this.drawSimon(ctx, w, h, t); break;
         case 'lights': this.drawLights(ctx, w, h, t); break;
+        case 'cleaning': this.drawCleaning(ctx, w, h, P, t); break;
         case 'o2code': this.drawO2(ctx, w, h, t); break;
         default: break;
       }
@@ -909,6 +911,36 @@
         ctx.fillStyle = 'rgba(255,90,110,0.85)';
         ctx.fillText('НЕВЕРНЫЙ ПОРЯДОК — СБРОС', w / 2, 30);
       }
+    }
+
+    /* --- уборка вентиляции --- */
+    drawCleaning(ctx, w, h, P, t) {
+      // Решётка вентиляции: рамка и ламели.
+      ctx.fillStyle = '#0a1620';
+      R.roundRect(ctx, w * 0.06, h * 0.1, w * 0.88, h * 0.8, 12);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(120,190,220,0.35)'; ctx.lineWidth = 2;
+      R.roundRect(ctx, w * 0.06, h * 0.1, w * 0.88, h * 0.8, 12);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(120,190,220,0.14)'; ctx.lineWidth = 3;
+      for (let y = h * 0.18; y < h * 0.88; y += h * 0.09) {
+        ctx.beginPath(); ctx.moveTo(w * 0.1, y); ctx.lineTo(w * 0.9, y); ctx.stroke();
+      }
+      // Пятна грязи.
+      for (const s of t.spots) {
+        if (s.cleaned) continue;
+        const [x, y] = P(s.x, s.y);
+        const r = Math.max(6, s.r * w);
+        const g = ctx.createRadialGradient(x, y, r * 0.2, x, y, r);
+        g.addColorStop(0, 'rgba(126,96,52,0.95)');
+        g.addColorStop(1, 'rgba(74,52,24,0.15)');
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.fillStyle = 'rgba(230,241,248,0.65)';
+      ctx.font = '600 11px ui-monospace, monospace';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+      ctx.fillText('ОЧИЩЕНО ' + t.cleaned + ' / ' + t.spots.length, w / 2, h * 0.03);
     }
 
     /* --- набор кода кислорода --- */

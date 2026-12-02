@@ -104,7 +104,7 @@
     { id: 'v-stor', room: 'storage', x: 605, y: 875 },
   ];
 
-  /* Задания. type: wires | swipe | hold | asteroids | simon */
+  /* Задания. type: wires | swipe | hold | asteroids | simon | lights | cleaning */
   const TASK_POINTS = [
     { id: 't1', room: 'cafeteria',  x: 210, y: 130, type: 'wires',   name: 'Починить проводку в оранжерее' },
     { id: 't2', room: 'cafeteria',  x: 450, y: 130, type: 'hold',    name: 'Откалибровать полив' },
@@ -126,6 +126,8 @@
     { id: 't18', room: 'reactor',   x: 1500, y: 860, type: 'swipe',  name: 'Охладить контур' },
     { id: 't19', room: 'engine',    x: 80,  y: 450, type: 'hold',    name: 'Проверить тягу' },
     { id: 't20', room: 'engine',    x: 130, y: 690, type: 'wires',   name: 'Смазать турбину' },
+    { id: 't21', room: 'storage',   x: 860, y: 690, type: 'cleaning', name: 'Прочистить вентиляцию трюма' },
+    { id: 't22', room: 'medbay',    x: 250, y: 645, type: 'cleaning', name: 'Продезинфицировать фильтры' },
   ];
 
   /* Площадки саботажа «Реактор»: держать обе одновременно. */
