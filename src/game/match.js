@@ -268,12 +268,15 @@
   function tryMove(body, dx, dy, radius) {
     let nx = body.x + dx, ny = body.y + dy;
     if (ship.isFree(nx, ny, radius)) { body.x = nx; body.y = ny; return true; }
-    if (ship.isFree(body.x + dx, body.y, radius)) { body.x += dx; return true; }
-    if (ship.isFree(body.x, body.y + dy, radius)) { body.y += dy; return true; }
+    // Нулевая ось всегда «свободна»: без проверки dx/dy функция возвращала
+    // true, хотя тело не сдвинулось.
+    if (dx !== 0 && ship.isFree(body.x + dx, body.y, radius)) { body.x += dx; return true; }
+    if (dy !== 0 && ship.isFree(body.x, body.y + dy, radius)) { body.y += dy; return true; }
     // Микроскольжение вдоль стен, чтобы не залипать на углах.
-    const sx = Math.sign(dx) * 0.5, sy = Math.sign(dy) * 0.5;
-    if (ship.isFree(body.x + sx, body.y, radius)) { body.x += sx; }
-    if (ship.isFree(body.x, body.y + sy, radius)) { body.y += sy; }
+    const sx = dx !== 0 ? Math.sign(dx) * 0.5 : 0;
+    const sy = dy !== 0 ? Math.sign(dy) * 0.5 : 0;
+    if (sx !== 0 && ship.isFree(body.x + sx, body.y, radius)) { body.x += sx; }
+    if (sy !== 0 && ship.isFree(body.x, body.y + sy, radius)) { body.y += sy; }
     return false;
   }
 
@@ -403,7 +406,9 @@
     if (match.sabotage.active === 'o2' && match.sabotage.timer <= 0) return endGame(match, 'impostor', 'o2');
     if (impsAlive === 0) return endGame(match, 'crew', 'kills');
     if (crewAlive === 0) return endGame(match, 'impostor', 'wiped');
-    if (impsAlive >= crewAlive && crewAlive > 0 && match.players.filter((p) => p.alive).length > 3) {
+    // 1 саботажник против 1 члена экипажа — уже победа саботажника.
+    // Старое условие > 3 оставляло такие матчи без победы до таймера.
+    if (impsAlive >= crewAlive && crewAlive > 0 && match.players.filter((p) => p.alive).length > 1) {
       return endGame(match, 'impostor', 'majority');
     }
     if (match.roundTimer <= 0) return endGame(match, 'crew', 'time');
@@ -738,7 +743,7 @@
     const m = match.meeting;
     if (!m || m.phase !== 'vote') return false;
     const voter = getPlayer(match, voterId);
-    if (!voter || (!voter.alive && !match.meeting.allowDead)) return false;
+    if (!voter || !voter.alive) return false;
     if (voter.deadVoted) return false;
     if (targetId) {
       const target = getPlayer(match, targetId);
@@ -786,7 +791,8 @@
       if (tally[pid] > max) { max = tally[pid]; winners = [pid]; }
       else if (tally[pid] === max) winners.push(pid);
     }
-    const ejected = (winners.length === 1 && max > skip) ? winners[0] : null;
+    // Один голос не должен изгонять: минимум два голоса.
+    const ejected = (winners.length === 1 && max > skip && max >= 2) ? winners[0] : null;
     m.result = { tally, skip, ejected, max };
     m.phase = 'done';
     pushEvent(match, { type: 'voteResult', ...m.result });
@@ -1169,7 +1175,13 @@
     const remaining = p.tasks.filter((t) => !t.done);
     if (!task || task.done) {
       if (remaining.length === 0) { botIdleWalk(match, p, dt); return; }
-      task = ai.task = remaining[0];
+      // Ближайшая задача экономит путь и делает ботов полезнее.
+      let best = remaining[0], bestD = Infinity;
+      for (const t of remaining) {
+        const d = Math.hypot(t.x - p.body.x, t.y - p.body.y);
+        if (d < bestD) { bestD = d; best = t; }
+      }
+      task = ai.task = best;
       ai.taskDoneAt = 0;
       ai.repathAt = 0;
     }
