@@ -263,3 +263,44 @@ test('онлайн: мусорный reactorPad не убивает сервер
   assert.ok(match.players.length > 0, 'матч цел');
   assert.deepStrictEqual(match.sabotage.pads, [false, false], 'панели не тронуты');
 });
+
+test('онлайн: флуд чатом и мусор во вводе не топят сервер', { skip: SKIP }, async (t) => {
+  const proc = spawn(process.execPath, ['server/index.js'], {
+    cwd: ROOT,
+    env: Object.assign({}, process.env, { PORT: String(PORT) }),
+    stdio: 'ignore',
+  });
+  t.after(() => proc.kill());
+
+  let ready = false;
+  for (let i = 0; i < 60; i++) {
+    await new Promise((r) => setTimeout(r, 100));
+    try { if (await get('/api/health') === 200) { ready = true; break; } } catch (e) { /* ждём */ }
+  }
+  assert.ok(ready, 'сервер поднялся');
+
+  const host = await connect();
+  t.after(() => close(host));
+  send(host, { type: 'hello', name: 'Флудер' });
+  await waitFor(host, 'profile');
+
+  const lobbyPromise = waitFor(host, 'lobby');
+  send(host, { type: 'create', name: 'Стресс' });
+  const lobby = await lobbyPromise;
+
+  // 300 сообщений в один тик — сервер должен остаться живым и не копить всё.
+  for (let i = 0; i < 300; i++) send(host, { type: 'chat', text: 'флуд ' + i });
+  // Мусор во вводе: без game не дойдёт до матча, но парсер не должен падать.
+  send(host, { type: 'input', mx: null, faceX: 'x', seq: {} });
+
+  await new Promise((r) => setTimeout(r, 500));
+  assert.strictEqual(await get('/api/health'), 200, 'сервер отвечает после флуда');
+
+  // Комната пережила флуд: лобби снова приходит по запросу настроек.
+  const updated = waitFor(host, 'lobby');
+  send(host, { type: 'settings', bots: 3 });
+  const after = await updated;
+  assert.strictEqual(after.code, lobby.code, 'та же комната');
+  assert.ok(Array.isArray(after.chat), 'чат — массив');
+  assert.ok(after.chat.length <= 30, 'история чата не разрослась: ' + after.chat.length);
+});
