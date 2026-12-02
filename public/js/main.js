@@ -818,7 +818,7 @@
       if (me) {
         view.me = { x: me.body.x, y: me.body.y, alive: me.alive, ghost: !me.alive };
         view.tasks = me.tasks;
-        view.showTasks = !S.isImpostor && me.alive;
+        view.showTasks = !S.isImpostor && me.alive && !view.commsDown;
       }
     } else if (S.snap) {
       const snap = S.snap;
@@ -854,7 +854,7 @@
         const isDone = t.done;
         return { uid: t.uid, x: t.x, y: t.y, done: isDone, type: t.type, room: t.room, name: t.name, uidRef: t.uid };
       });
-      view.showTasks = !S.isImpostor;
+      view.showTasks = !S.isImpostor && !view.commsDown;
     }
     return view;
   }

@@ -620,15 +620,18 @@ test('клиент: после обрыва отправляет resume и не 
 test('клиент: сбой связи гасит мини-карту до ремонта', { skip: !JSDOM && 'jsdom не установлен' }, (t) => {
   const { window, errors } = bootClient(t);
   assert.deepStrictEqual(errors, []);
-  const { g, match } = startLocalMatch(window);
+  const { g, S, match } = startLocalMatch(window);
+  S.isImpostor = false;
   match.sabotage.active = 'comms';
   match.sabotage.fixed = { comms: false };
   assert.strictEqual(g.buildView().commsDown, true, 'связь потеряна');
+  assert.strictEqual(g.buildView().showTasks, false, 'список задач скрыт');
   g.ui.setCommsDown(true);
   const wrap = window.document.getElementById('minimapWrap');
   assert.ok(wrap.classList.contains('comms-down'), 'мини-карта погашена');
   match.sabotage.fixed.comms = true;
   assert.strictEqual(g.buildView().commsDown, false, 'связь восстановлена');
+  assert.strictEqual(g.buildView().showTasks, true, 'список задач вернулся');
   g.ui.setCommsDown(false);
   assert.ok(!wrap.classList.contains('comms-down'), 'мини-карта вернулась');
 });
