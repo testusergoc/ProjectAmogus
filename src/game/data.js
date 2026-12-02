@@ -61,7 +61,7 @@
     emergencyButtonUses: 1,
     reactorTime: 42,
     lightsTime: 30,
-    o2Time: 34,
+    o2Time: 30,
     ventKillLockTime: 1.4,
     crewVision: 250,
     impostorVision: 340,
