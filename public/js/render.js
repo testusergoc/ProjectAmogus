@@ -446,6 +446,7 @@
 
     /* ---------- отрисовка ---------- */
     render(view) {
+      if (!this.ctx || this.w <= 0 || this.h <= 0) return;
       const ctx = this.ctx;
       const { w, h } = this;
       this.renderBackground();
