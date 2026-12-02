@@ -90,3 +90,44 @@ test('handleEvent кладёт meeting в сообщение о собрании
   assert.ok(out[0].meeting, 'клиенту приходит состояние собрания');
   assert.strictEqual(out[0].meeting.phase, 'discuss');
 });
+
+test('снапшот собрания не раскрывает голоса, но отдаёт счётчики', () => {
+  const match = globalThis.VP.match.createMatch({ seed: 77, bots: 4, impostors: 1 });
+  globalThis.VP.match.startMeeting(match, { kind: 'emergency', starterId: match.players[0].id });
+  match.meeting.phase = 'vote';
+  const alive = match.players.filter((p) => p.alive);
+
+  assert.strictEqual(globalThis.VP.match.castVote(match, alive[0].id, alive[1].id), true);
+  const snap = globalThis.VP.serialize.buildSnapshot(match, alive[2].id);
+  assert.strictEqual(snap.meeting.votes, undefined, 'сырые голоса не уходят клиенту');
+  assert.deepStrictEqual(snap.meeting.tally, { [alive[1].id]: 1 });
+  assert.strictEqual(snap.meeting.myVote, null);
+  assert.strictEqual(globalThis.VP.serialize.buildSnapshot(match, alive[0].id).meeting.myVote, alive[1].id);
+
+  assert.strictEqual(globalThis.VP.match.castVote(match, alive[2].id, alive[1].id), true);
+  const out = [];
+  T.handleEvent(null, match, { type: 'vote', voterId: alive[2].id, targetId: alive[1].id }, out);
+  const ev = out.find((x) => x.type === 'voteCast');
+  assert.ok(ev);
+  assert.strictEqual(ev.voterId, undefined, 'автор голоса не раскрывается');
+  assert.strictEqual(ev.targetId, undefined, 'цель голоса не раскрывается');
+  assert.deepStrictEqual(ev.tally, { [alive[1].id]: 2 });
+  assert.strictEqual(ev.votedCount, 2);
+});
+
+test('filterEventsFor доставляет приватные события только адресатам', () => {
+  const match = globalThis.VP.match.createMatch({ seed: 78, bots: 3, impostors: 1 });
+  const imp = match.players.find((p) => p.isImpostor);
+  const crew = match.players.find((p) => !p.isImpostor);
+  const out = [];
+
+  T.handleEvent(null, match, { type: 'vent', playerId: imp.id, enter: true }, out);
+  assert.strictEqual(out[0].toImpostors, true);
+  assert.deepStrictEqual(T.filterEventsFor(out, match, crew.id), []);
+  assert.strictEqual(T.filterEventsFor(out, match, imp.id).length, 1);
+
+  out.length = 0;
+  T.handleEvent(null, match, { type: 'o2Open', playerId: crew.id, pointId: 'o2-a', code: '1234' }, out);
+  assert.deepStrictEqual(T.filterEventsFor(out, match, imp.id), []);
+  assert.strictEqual(T.filterEventsFor(out, match, crew.id).length, 1);
+});

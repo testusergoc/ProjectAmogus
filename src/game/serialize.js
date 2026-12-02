@@ -46,7 +46,16 @@
     };
   }
 
-  function serializeMeeting(match) {
+  function tallyVotes(votes) {
+    const tally = {};
+    for (const target of Object.values(votes || {})) {
+      if (!target || target === 'skip') continue;
+      tally[target] = (tally[target] || 0) + 1;
+    }
+    return tally;
+  }
+
+  function serializeMeeting(match, viewerId) {
     const m = match.meeting;
     if (!m) return null;
     return {
@@ -57,7 +66,9 @@
       timeLeft: Math.round(m.timeLeft * 10) / 10,
       discussLeft: Math.round(m.discussLeft * 10) / 10,
       chat: m.chat.map((c) => ({ fromId: c.fromId, text: c.text, name: c.name || null })),
-      votes: Object.assign({}, m.votes),
+      // Полный список голосов остаётся на сервере; клиент видит только счётчики.
+      tally: tallyVotes(m.votes),
+      myVote: viewerId ? (m.votes[viewerId] || null) : null,
       votedCount: m.votedCount,
       result: m.result || null,
       alive: match.players.filter((p) => p.alive).map((p) => p.id),
@@ -82,9 +93,9 @@
       players: match.players.map((p) => serializePlayer(p, match, viewer, showAll)),
       sabotage: serializeSabotage(match),
       impostorIds: showAll ? match.impostorIds.slice() : [],
-      meeting: serializeMeeting(match),
+      meeting: serializeMeeting(match, viewerId),
     };
   }
 
-  VP.serialize = { playerColor, serializePlayer, serializeSabotage, serializeMeeting, buildSnapshot };
+  VP.serialize = { playerColor, serializePlayer, serializeSabotage, serializeMeeting, tallyVotes, buildSnapshot };
 })(typeof window !== 'undefined' ? window : globalThis);
