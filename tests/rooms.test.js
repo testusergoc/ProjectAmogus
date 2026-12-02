@@ -390,3 +390,42 @@ test('tickRoom догоняет отставание реального врем
   T.tickRoom(room, base - 1000);
   assert.ok(m.time - t3 < 0.05, 'отрицательная дельта не откатывает время');
 });
+
+test('отказ саботажа и починки света приходит клиенту, а не теряется', () => {
+  // Раньше handleAction вызывал M.action(sabotage) без проверки результата:
+  // импостер жал кнопку и не понимал, почему ничего не произошло.
+  const client = fakeClient('u1', 'Импостер');
+  const room = makeRoom([client]);
+  client.room = room;
+  T.startRoom(room);
+  if (room.tickHandle) clearInterval(room.tickHandle);
+  const match = room.match;
+  match.state = 'play';
+  // В startRoom клиент подменяет бота, поэтому «свой» игрок ищется по id.
+  const imp = match.players.find((p) => p.id === client.id);
+  imp.isImpostor = true;
+  imp.alive = true;
+  imp.sabotageReadyAt = 0;
+  match.sabotage.active = null;
+  client.msgs.length = 0;
+
+  // Первый саботаж проходит — сообщения об отказе быть не должно.
+  T.handleMessage(client, { type: 'action', action: { type: 'sabotage', kind: 'lights' } });
+  const failedFirst = client.msgs.filter((m) => m.type === 'actionFailed');
+  assert.strictEqual(failedFirst.length, 0, 'успешный саботаж без ошибок');
+
+  // Второй подряд — отказ, и клиент о нём узнаёт.
+  client.msgs.length = 0;
+  T.handleMessage(client, { type: 'action', action: { type: 'sabotage', kind: 'reactor' } });
+  const failed = client.msgs.filter((m) => m.type === 'actionFailed');
+  assert.strictEqual(failed.length, 1, 'отказ доставлен клиенту');
+  assert.strictEqual(failed[0].action, 'sabotage');
+
+  // Починка света вдали от щита — тоже отказ, а не тишина.
+  const crew = match.players.find((p) => p.id === client.id);
+  crew.body.x = 0; crew.body.y = 0;
+  client.msgs.length = 0;
+  T.handleMessage(client, { type: 'action', action: { type: 'fixLights', solved: true } });
+  const lightFail = client.msgs.filter((m) => m.type === 'actionFailed' && m.action === 'fixLights');
+  assert.strictEqual(lightFail.length, 1, 'починка вдали от щита отклонена с сообщением');
+});

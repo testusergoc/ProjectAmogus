@@ -651,16 +651,25 @@ function handleAction(client, msg) {
       if (!res.ok) send(client, { type: 'actionFailed', action: act.type, reason: msg.reasonSeq });
       break;
     }
-    case 'sabotage':
-      M.action(match, client.id, act);
+    case 'sabotage': {
+      const res = M.action(match, client.id, act);
+      // Раньше отказ приходил молча: импостер жал саботаж и не понимал,
+      // почему ничего не произошло (кулдаун? уже активен? не он?).
+      if (!res.ok) send(client, { type: 'actionFailed', action: act.type, reason: msg.reasonSeq });
       break;
+    }
     case 'reactorPad':
       M.action(match, client.id, act);
       break;
     case 'fixLights': {
       // Валидация: только у электрощита и только с решённой мини-игрой.
       const pt = VP.ship.sabotagePoints.lights;
-      if (Math.hypot(pt.x - p.body.x, pt.y - p.body.y) < 70 && act.solved) M.action(match, client.id, { type: 'fixLights' });
+      if (Math.hypot(pt.x - p.body.x, pt.y - p.body.y) >= 70 || !act.solved) {
+        send(client, { type: 'actionFailed', action: act.type, reason: msg.reasonSeq });
+        break;
+      }
+      const res = M.action(match, client.id, { type: 'fixLights' });
+      if (!res.ok) send(client, { type: 'actionFailed', action: act.type, reason: msg.reasonSeq });
       break;
     }
     case 'o2Open': {
