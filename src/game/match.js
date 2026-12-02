@@ -266,6 +266,30 @@
     return false;
   }
 
+  /**
+   * Движение призрака: стены держат, а мелкие препятствия (столы, консоли,
+   * ящики) — нет. Раздельные оси дают скольжение вдоль стены.
+   */
+  function moveGhost(body, dx, dy) {
+    const R = B.ghostRadius;
+    if (ghostFree(body.x + dx, body.y + dy, R)) { body.x += dx; body.y += dy; return true; }
+    let moved = false;
+    if (dx && ghostFree(body.x + dx, body.y, R)) { body.x += dx; moved = true; }
+    if (dy && ghostFree(body.x, body.y + dy, R)) { body.y += dy; moved = true; }
+    return moved;
+  }
+
+  /**
+   * Свободно ли место для призрака. В отличие от isFree, преграды (столы,
+   * консоли, ящики) бесплотного не держат: проверяем только «есть ли тут пол»
+   * и границы карты. Салон-реактор с отдельным полом остаётся доступным.
+   */
+  function ghostFree(x, y, r) {
+    if (!ship.onFloor(x, y)) return false;
+    if (x - r < 0 || y - r < 0 || x + r > ship.data.width || y + r > ship.data.height) return false;
+    return true;
+  }
+
   function movePlayer(match, p, input, dt) {
     const body = p.body;
     let mx = U.clamp(input.mx || 0, -1, 1);
@@ -273,13 +297,24 @@
     const len = Math.hypot(mx, my);
     if (len > 1) { mx /= len; my /= len; }
     const speed = p.isImpostor ? B.impostorSpeed : B.crewSpeed;
-    const canMove = p.alive && !p.venting && match.state === STATE.PLAY && !match.meeting;
-    if (canMove && (mx !== 0 || my !== 0)) {
+    const playing = match.state === STATE.PLAY && !match.meeting;
+    // Живые ходят по коридорам, мёртвые летают призраками: иначе после
+    // смерти экран навсегда замирал на трупе и наблюдать за игрой было нельзя.
+    const alive = p.alive && !p.venting && playing;
+    const ghost = !p.alive && playing && match.ghostFlying !== false;
+    if (alive && (mx !== 0 || my !== 0)) {
       const step = speed * dt;
       tryMove(body, mx * step, my * step, B.playerRadius);
       body.faceX = mx; body.faceY = my;
       body.moving = true;
       body.walkPhase += dt * 9;
+    } else if (ghost && (mx !== 0 || my !== 0)) {
+      // Призрак не толкается о мебель — только о стены: он же бесплотный.
+      const step = B.ghostSpeed * dt;
+      moveGhost(body, mx * step, my * step);
+      body.faceX = mx; body.faceY = my;
+      body.moving = true;
+      body.walkPhase += dt * 6;
     } else {
       body.moving = false;
     }
@@ -333,7 +368,12 @@
     const crewAlive = aliveCrew(match);
 
     for (const p of match.players) {
-      if (!p.alive) continue;
+      if (!p.alive) {
+        // Мёртвые живых не трогают, но летают призраками и смотрят.
+        if (!p.bot && inputsByPlayer[p.id]) movePlayer(match, p, inputsByPlayer[p.id], dt);
+        p.body.roomId = (ship.roomAt(p.body.x, p.body.y) || {}).id || null;
+        continue;
+      }
       if (p.bot) {
         botThink(match, p, dt);
       } else {

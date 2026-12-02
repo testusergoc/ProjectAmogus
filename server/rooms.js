@@ -360,7 +360,9 @@ function tickRoom(room, now) {
   const inputs = {};
   for (const c of room.clients) {
     const p = M.getPlayer(match, c.id);
-    if (p && p.alive) inputs[c.id] = c.lastInput;
+    // Мёртвые тоже двигаются — призраками. Раньше их ввод отбрасывался,
+    // и после смерти игрок до конца матча смотрел на неподвижную картинку.
+    if (p) inputs[c.id] = c.lastInput;
   }
   // Ядро считает время тиками. Если event loop просел, тикать один раз
   // недостаточно: таймер раунда растянется вместе с задержкой. Догоняем
@@ -446,6 +448,9 @@ function handleEvent(room, match, ev, out) {
       // Убийцу не раскрываем: клиентам нужны только тело и место.
       out.push({ type: 'kill', toAll: true, victimId: ev.victimId, x: ev.x, y: ev.y });
       out.push({ type: 'sound', toAll: true, sound: 'kill' });
+      // Жертве — отдельный сигнал: её камера переходит в режим призрака,
+      // а из общего kill она своего персонажа не выделит.
+      out.push({ type: 'selfKilled', toId: ev.victimId, x: ev.x, y: ev.y });
       break;
     }
     case 'report': {

@@ -434,6 +434,12 @@
           ui.toast('Сигнал скафандра потерян' + (victim ? ' · ' + victim.name : ''), 'bad');
           break;
         }
+        case 'selfKilled': {
+          VP.audio.play('kill');
+          renderer.addShake(9, 0.5);
+          ui.toast('Вас устранили — теперь вы призрак. Управление: WASD/', 'bad', 4200);
+          break;
+        }
         case 'sabotage': {
           VP.audio.play('alarm');
           break;
@@ -555,10 +561,17 @@
         }
         case 'kill': {
           VP.audio.play('kill');
-          renderer.addShake(10, 0.45);
-          renderer.burst(ev.x, ev.y, '#ff5a6e', 26, { speed: 140, life: 0.9, size: 3.4 });
-          if (!S.isImpostor) ui.toast('Сигнал скафандра потерян', 'bad');
-          else ui.toast('Цель устранена', 'bad');
+          if (ev.victimId === 'me') {
+            // Убит сам игрок: камера должна пойти за призраком, а не остаться на трупе.
+            renderer.addShake(11, 0.55);
+            renderer.burst(ev.x, ev.y, '#ff5a6e', 28, { speed: 150, life: 1.0, size: 3.6 });
+            ui.toast('Вас устранили — теперь вы призрак. Управление: WASD/', 'bad', 4200);
+          } else {
+            renderer.addShake(10, 0.45);
+            renderer.burst(ev.x, ev.y, '#ff5a6e', 26, { speed: 140, life: 0.9, size: 3.4 });
+            if (!S.isImpostor) ui.toast('Сигнал скафандра потерян', 'bad');
+            else ui.toast('Цель устранена', 'bad');
+          }
           break;
         }
         case 'report': {
@@ -747,7 +760,7 @@
         });
       }
       if (me) {
-        view.me = { x: me.body.x, y: me.body.y };
+        view.me = { x: me.body.x, y: me.body.y, alive: me.alive, ghost: !me.alive };
         view.tasks = me.tasks;
         view.showTasks = !S.isImpostor && me.alive;
       }
@@ -820,8 +833,13 @@
     const view = buildView();
     if (uiActive || S.mode) {
       const me = view.me;
+      // Камера идёт за тем, кем управляет игрок: живой — телом, мёртвый — призраком.
       if (me && S.gameActive) renderer.follow(me.x, me.y, dt);
       else if (S.match) renderer.follow(ship.spawn.x, ship.spawn.y, dt);
+      else if (S.snap) {
+        const mine = (S.snap.players || []).find((p) => p.id === S.youId);
+        if (mine) renderer.follow(mine.x, mine.y, dt);
+      }
       updateCameraZoom(dt);
       renderer.updateEffects(dt);
       renderer.render(view);
@@ -861,7 +879,10 @@
     const inModal = !!ui.task;
     const inputs = {};
     const me = M.getLocal(match);
-    if (me && me.alive && match.state === M.STATE.PLAY && !inModal && ui.screen === 'game' && !ui.meetingData) {
+    // Мёртвый игрок летает призраком: без ввода экран навсегда замирал на трупе.
+    const canControl = !!me && match.state === M.STATE.PLAY && !inModal
+      && ui.screen === 'game' && !ui.meetingData;
+    if (canControl) {
       const v = VP.input.getVector();
       inputs['me'] = { mx: v.mx, my: v.my };
     }

@@ -21,6 +21,44 @@
   }
 
   /* --- «Пришелец»: тело, визор, ноги, рюкзак --- */
+  /**
+   * Призрак: полупрозрачный силуэт с волной снизу. Свой призрак рисуется
+   * ярче, чтобы не терялся среди декора.
+   */
+  function drawGhost(ctx, x, y, hex, time, faceX) {
+    const t = time || 0;
+    ctx.save();
+    ctx.translate(x, y + Math.sin(t * 2.4) * 2.5);
+    ctx.scale(faceX < 0 ? -1 : 1, 1);
+    ctx.globalAlpha = 0.55;
+    // тело
+    ctx.fillStyle = hex;
+    ctx.beginPath();
+    ctx.ellipse(0, -2, 12, 14, 0, Math.PI, Math.PI * 2);
+    ctx.lineTo(12, 10);
+    // волнистый низ
+    for (let i = 0; i < 4; i++) {
+      const px = 12 - i * 6;
+      const py = 10 + (i % 2 === 0 ? -3 : 3) + Math.sin(t * 3 + i) * 1.5;
+      ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+    // визор
+    ctx.globalAlpha = 0.75;
+    ctx.fillStyle = '#0b1220';
+    ctx.beginPath();
+    ctx.ellipse(3, -6, 6, 4.5, -0.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 0.5;
+    ctx.strokeStyle = '#bfe9ff';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.ellipse(0, -2, 14, 16, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   function drawCrewmate(ctx, opts) {
     const {
       x, y, scale, hex, hexDark, hexLight, faceX, faceY, walkPhase,
@@ -487,6 +525,13 @@
       for (const p of view.players) {
         if (p.alive || p.corpseX == null) continue;
         drawCorpse(ctx, p.corpseX, p.corpseY, 1, p.hex || '#888', '#333', p.killedAt, this.time);
+      }
+
+      // Призраки: свой и чужие мёртвые видны полупрозрачными силуэтами,
+      // иначе после смерти игрок не понимал, что вообще происходит на экране.
+      const ghosts = view.players.filter((p) => !p.alive && p.id === view.youId);
+      for (const g of ghosts) {
+        drawGhost(ctx, g.x, g.y, g.hex || '#8ad', this.time, g.faceX || 0);
       }
 
       // Персонажи (сортируем по y — «глубина»)

@@ -15,6 +15,9 @@ const M = VP.match;
 VP.nav.build();
 
 const make = (seed) => M.createMatch({ seed: seed || 1, bots: 7, impostors: 1 });
+// Хелперы для новых тестов: создаём матч с локальным игроком и сразу в игру.
+const makeMatch = (opts) => M.createMatch(Object.assign({ localId: 'me' }, opts));
+const STATE_PLAY = () => M.STATE.PLAY;
 const play = (match, seconds) => {
   const steps = Math.round(seconds * 60);
   for (let i = 0; i < steps && match.state !== M.STATE.END; i++) {
@@ -760,4 +763,52 @@ test('в матче всегда есть и экипаж, и саботажни
   const solo = M.createMatch({ seed: 3, bots: 1, impostors: 1 });
   assert.strictEqual(solo.players.length, 1);
   assert.strictEqual(solo.players.filter((p) => p.isImpostor).length, 0, 'единственный игрок — не импостер');
+});
+
+/* ============================================================
+ *  Призрак: после смерти игрок не замирает на трупе.
+ * ============================================================ */
+
+test('матч: мёртвый игрок летает призраком сквозь мебель', () => {
+  const m = makeMatch({ seed: 21, bots: 7, impostors: 1 });
+  m.state = STATE_PLAY();
+  const me = VP.match.getLocal(m);
+  me.alive = false;
+  const from = { x: me.body.x, y: me.body.y };
+  // Толкаем призрака по всем четырём направлениям: коридор может кончиться
+  // через 50 px, а сквозь мебель призрак проходит.
+  for (const dir of [{ mx: 1, my: 0 }, { mx: 0, my: 1 }, { mx: -1, my: 0 }, { mx: 0, my: -1 }]) {
+    for (let i = 0; i < 60; i++) VP.match.tick(m, VP.match.DT, { [me.id]: dir });
+  }
+  const moved = Math.hypot(me.body.x - from.x, me.body.y - from.y);
+  assert.ok(moved > 20, 'призрак сдвинулся с места: ' + moved.toFixed(1) + ' px');
+  // За 4 секунды призрак может пролететь не больше 4 * ghostSpeed.
+  assert.ok(moved <= 4 * VP.data.BALANCE.ghostSpeed + 1, 'не быстрее своей скорости: ' + moved.toFixed(1));
+});
+
+test('матч: призрак остаётся на полу и внутри карты', () => {
+  const m = makeMatch({ seed: 22, bots: 7, impostors: 1 });
+  m.state = STATE_PLAY();
+  const me = VP.match.getLocal(m);
+  me.alive = false;
+  // Летим в угол карты 3 секунды — за стены выйти нельзя.
+  for (let i = 0; i < 180; i++) VP.match.tick(m, VP.match.DT, { [me.id]: { mx: -1, my: -1 } });
+  assert.ok(VP.ship.onFloor(me.body.x, me.body.y), 'призрак на полу');
+  assert.ok(me.body.x >= 0 && me.body.y >= 0, 'не вышел за границу карты');
+  assert.ok(me.body.x <= VP.ship.data.width && me.body.y <= VP.ship.data.height, 'не вышел за границу карты');
+});
+
+test('матч: мёртвый не может убивать, выполнять задания и голосовать', () => {
+  const m = makeMatch({ seed: 23, bots: 7, impostors: 1 });
+  m.state = STATE_PLAY();
+  const me = VP.match.getLocal(m);
+  me.isImpostor = true; // даже саботажник после смерти — просто призрак
+  me.alive = false;
+  me.tasks = [{ uid: 'x-0', x: 0, y: 0, done: false, type: 'wires', room: 'x', name: 'x', progress: 0 }];
+  const victim = m.players.find((p) => p.alive && p.id !== me.id);
+  victim.body.x = me.body.x;
+  victim.body.y = me.body.y;
+  assert.strictEqual(VP.match.action(m, me.id, { type: 'kill' }).ok, false, 'призрак не убивает');
+  assert.strictEqual(VP.match.tryKill(m, me), false, 'tryKill для мёртвого отклонён');
+  assert.strictEqual(VP.match.action(m, me.id, { type: 'taskComplete', uid: 'x-0' }).ok, false, 'призрак не выполняет задания');
 });

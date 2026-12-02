@@ -326,6 +326,15 @@
       } else banner.classList.add('hidden');
       // Кнопки
       this.updateActionButtons(snap, localPlayer, canDo);
+      // Призрак: подсказка, что управление осталось и что можно делать.
+      const ghosting = !!(localPlayer && !localPlayer.alive);
+      const gh = $('ghostHint');
+      if (gh) {
+        gh.classList.toggle('hidden', !ghosting);
+        if (ghosting) gh.textContent = 'ПРИЗРАК · вы наблюдаете · WASD / джойстик';
+      }
+      const tag = $('roleTag');
+      if (tag) tag.classList.toggle('ghost', ghosting);
     }
 
     updateActionButtons(snap, lp, canDo) {

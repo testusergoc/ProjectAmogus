@@ -29,6 +29,18 @@
     IMPOSTOR: 'impostor',
   };
 
+  // Что призрак может делать: всё, кроме убийств и заданий.
+  const GHOST_RULES = {
+    canKill: false,
+    canTask: false,
+    canVote: false,
+    canChat: false,
+    canSabotage: false,
+    canVent: false,
+    canReport: false,
+    canFly: true,
+  };
+
   const ROLE_INFO = {
     crew: {
       name: 'Экипаж',
@@ -66,6 +78,10 @@
     ventKillLockTime: 1.4,
     crewVision: 250,
     impostorVision: 340,
+    // Призрак: после смерти игрок не замирает на трупе, а летает по кораблю.
+    // Скорость чуть выше импостера, радиус меньше — пролезает в проёмы.
+    ghostSpeed: 200,
+    ghostRadius: 11,
     botKillChance: 0.9,
   };
 
@@ -128,5 +144,5 @@
     vent: ['Шум из вентиляции...', 'Что-то шевельнулось в решётке'],
   };
 
-  VP.data = { COLORS, BOT_NAMES, ROLE, ROLE_INFO, BALANCE, SABOTAGES, TASK_META, TIPS, QUOTES };
+  VP.data = { COLORS, BOT_NAMES, ROLE, ROLE_INFO, GHOST_RULES, BALANCE, SABOTAGES, TASK_META, TIPS, QUOTES };
 })(typeof window !== 'undefined' ? window : globalThis);

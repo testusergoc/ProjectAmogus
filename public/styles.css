@@ -276,6 +276,19 @@ label input { margin-top: 6px; letter-spacing: 0; text-transform: none; color: v
   background: rgba(4,10,16,0.6); color: var(--text-dim);
 }
 .role-tag.impostor { color: #ffd6dc; border-color: rgba(255,90,110,0.5); background: rgba(255,90,110,0.12); }
+.role-tag.ghost { color: #cfe9ff; border-color: rgba(140,200,255,0.45); background: rgba(140,200,255,0.1); }
+
+/* Подсказка для мёртвого: управление остаётся, но действия недоступны. */
+.ghost-hint {
+  position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%);
+  z-index: 24; pointer-events: none;
+  font-family: var(--mono); font-size: 11px; letter-spacing: 0.14em;
+  color: #dff1ff; background: rgba(8,20,32,0.72);
+  border: 1px solid rgba(140,200,255,0.35); border-radius: 99px;
+  padding: 7px 15px; white-space: nowrap;
+  animation: ghostPulse 2.4s ease-in-out infinite;
+}
+@keyframes ghostPulse { 0%,100% { opacity: 0.72; } 50% { opacity: 1; } }
 
 .sabotage-banner {
   display: flex; align-items: center; gap: 10px;
