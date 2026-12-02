@@ -149,3 +149,29 @@ test('клиент: голоса «скип» не завышают доли', {
   assert.strictEqual(card.querySelector('.vc-voters').style.width, '25%', 'скипы входят в знаменатель');
   assert.match(doc.getElementById('voteNote').textContent, /ПРОПУСК/);
 });
+
+test('клиент: экран итогов восстанавливается по снапшоту без события', { skip: !JSDOM && 'jsdom не установлен' }, (t) => {
+  const { window } = bootClient(t);
+  const ui = window.VP.game.ui;
+  const doc = window.document;
+
+  ui.showEnd({
+    win: false,
+    title: 'РАУНД ЗАВЕРШЁН',
+    desc: 'запасной путь',
+    players: [
+      { id: 'me', name: 'Я', colorId: 'red', role: 'crew', alive: true },
+      { id: 'b1', name: 'Бот', colorId: 'blue', role: 'impostor', alive: false },
+    ],
+    stats: { 'Заданий': '3/5', 'Саботажников': 1 },
+    canAgain: false,
+  });
+
+  assert.ok(!doc.getElementById('endScreen').classList.contains('hidden'), 'экран итогов показан');
+  assert.strictEqual(doc.getElementById('endBadge').textContent, 'ПОРАЖЕНИЕ');
+  const chips = [...doc.getElementById('endReveal').children];
+  assert.strictEqual(chips.length, 2, 'в финале видны все игроки');
+  assert.ok(chips.some((c) => c.textContent.includes('саботажник')) || chips[1].className.includes('impostor'),
+    'роль саботажника раскрыта');
+  assert.match(doc.getElementById('endStats').textContent, /Саботажников/);
+});

@@ -152,6 +152,7 @@
     S.meetingShown = false;
     S.ejectShown = false;
     S.endShown = false;
+    S.reveal = null;
     S.roleShown = false;
     S.gameActive = false;
     S.killCooldownUntil = 0;
@@ -276,6 +277,7 @@
     S.meetingShown = false;
     S.ejectShown = false;
     S.endShown = false;
+    S.reveal = null;
     S.interp = {};
     S.roleShown = true;
     S.gameActive = false;
@@ -457,8 +459,14 @@
           if (S.ejectData) S.ejectData.wasImpostor = !!ev.wasImpostor;
           break;
         }
+        case 'reveal': {
+          // Сервер присылает reveal перед gameOver: запоминаем роли,
+          // чтобы финальный экран не зависел от порядка событий.
+          S.reveal = ev;
+          break;
+        }
         case 'gameOver': {
-          showEnd(ev);
+          showEnd(S.reveal ? Object.assign({}, ev, { reveal: S.reveal }) : ev);
           break;
         }
         case 'meetingEnd': {
@@ -631,7 +639,29 @@
     if (win) VP.audio.play('win'); else VP.audio.play('lose');
   }
 
-  function showEndFromSnap() { /* запасной путь, данные обычно приходят событием */ }
+  function showEndFromSnap() {
+    // Запасной путь: событие gameOver потерялось, но состояние уже 'end'.
+    // Без этого экран итогов не появлялся бы до перезагрузки.
+    if (ui.endShownReal) return;
+    const snap = S.snap;
+    if (!snap || snap.state !== 'end') return;
+    const players = (snap.players || []).map((p) => ({
+      id: p.id, name: p.name, colorId: p.colorId, role: p.role, alive: p.alive,
+    }));
+    const impostors = players.filter((p) => p.role === 'impostor').length;
+    const crewWon = impostors === 0;
+    ui.showEnd({
+      win: S.isImpostor ? !crewWon : crewWon,
+      title: 'РАУНД ЗАВЕРШЁН',
+      desc: 'Связь с сервером прервалась до финального сигнала — итог восстановлен по снапшоту.',
+      players,
+      stats: {
+        'Заданий': (snap.tasksDone || 0) + '/' + (snap.tasksTotal || 0),
+        'Саботажников': impostors,
+      },
+      canAgain: false,
+    });
+  }
 
   /* =========================================================
    *  Построение «вида» для рендера
