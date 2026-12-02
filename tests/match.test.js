@@ -1,0 +1,284 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert');
+const path = require('path');
+const SRC = path.join(__dirname, '..', 'src');
+require(path.join(SRC, 'core', 'util.js'));
+require(path.join(SRC, 'world', 'ship.js'));
+require(path.join(SRC, 'world', 'nav.js'));
+require(path.join(SRC, 'game', 'data.js'));
+require(path.join(SRC, 'game', 'minigames.js'));
+require(path.join(SRC, 'game', 'match.js'));
+require(path.join(SRC, 'game', 'serialize.js'));
+const VP = globalThis.VP;
+const M = VP.match;
+VP.nav.build();
+
+const make = (seed) => M.createMatch({ seed: seed || 1, bots: 7, impostors: 1 });
+const play = (match, seconds) => {
+  const steps = Math.round(seconds * 60);
+  for (let i = 0; i < steps && match.state !== M.STATE.END; i++) {
+    M.tick(match, M.DT, {});
+    match.events.length = 0;
+  }
+  return match;
+};
+
+test('создание матча: 7 игроков, 1 саботажник, задания у экипажа', () => {
+  const m = make(11);
+  assert.strictEqual(m.players.length, 7);
+  const imps = m.players.filter((p) => p.isImpostor);
+  assert.strictEqual(imps.length, 1);
+  for (const p of m.players) {
+    if (p.isImpostor) assert.strictEqual(p.tasks.length, 0);
+    else assert.strictEqual(p.tasks.length, VP.data.BALANCE.taskCount);
+  }
+  assert.ok(m.stats.tasksTotal > 0);
+});
+
+test('все игроки стартуют на проходимом полу', () => {
+  const m = make(12);
+  for (const p of m.players) {
+    assert.ok(VP.ship.isFree(p.body.x, p.body.y, 8), p.name + ' в стене: ' + p.body.x + ',' + p.body.y);
+  }
+});
+
+test('интро переходит в игру', () => {
+  const m = make(13);
+  play(m, 3);
+  assert.strictEqual(m.state, M.STATE.PLAY);
+});
+
+test('убийство: саботажник убивает жертву вблизи, кулдаун работает', () => {
+  const m = play(make(14), 3);
+  // Боты-саботажники могли устроить собрание прямо на старте — разводим его.
+  if (m.state === M.STATE.MEETING) {
+    m.meeting.phase = 'vote';
+    m.meeting.timeLeft = 0;
+    M.resolveVotes(m);
+    m.ejection.timer = 0.01;
+    play(m, 0.2);
+  }
+  assert.strictEqual(m.state, M.STATE.PLAY);
+  const imp = m.players.find((p) => p.isImpostor);
+  const victim = m.players.find((p) => !p.isImpostor);
+  victim.body.x = imp.body.x + 10;
+  victim.body.y = imp.body.y;
+  imp.killReadyAt = 0;
+  const ok = M.action(m, imp.id, { type: 'kill' });
+  assert.strictEqual(ok.ok, true);
+  assert.strictEqual(victim.alive, false);
+  // второй раз сразу — нельзя
+  const victim2 = m.players.find((p) => !p.isImpostor && p.alive);
+  if (victim2) {
+    victim2.body.x = imp.body.x + 10;
+    victim2.body.y = imp.body.y;
+    const again = M.action(m, imp.id, { type: 'kill' });
+    assert.strictEqual(again.ok, false, 'кулдаун должен блокировать');
+  }
+});
+
+test('убийство на расстоянии невозможно', () => {
+  const m = play(make(15), 3);
+  const imp = m.players.find((p) => p.isImpostor);
+  const victim = m.players.find((p) => !p.isImpostor);
+  imp.killReadyAt = 0;
+  victim.body.x = imp.body.x + 400;
+  const res = M.action(m, imp.id, { type: 'kill' });
+  assert.strictEqual(res.ok, false);
+});
+
+test('отчёт о трупе открывает собрание', () => {
+  const m = play(make(16), 3);
+  const imp = m.players.find((p) => p.isImpostor);
+  const victim = m.players.find((p) => !p.isImpostor);
+  victim.body.x = imp.body.x; victim.body.y = imp.body.y;
+  imp.killReadyAt = 0;
+  M.action(m, imp.id, { type: 'kill' });
+  const witness = m.players.find((p) => p.alive && !p.isImpostor);
+  witness.body.x = victim.corpseX + 5;
+  witness.body.y = victim.corpseY;
+  const rep = M.action(m, witness.id, { type: 'report' });
+  assert.strictEqual(rep.ok, true);
+  assert.strictEqual(m.state, M.STATE.MEETING);
+});
+
+test('голосование: большинство изгоняет, равенство — нет', () => {
+  const m = play(make(17), 3);
+  M.startMeeting(m, { kind: 'emergency', starterId: null });
+  m.meeting.phase = 'vote';
+  const alive = m.players.filter((p) => p.alive);
+  const targetA = alive[0], targetB = alive[1];
+  // 3 голоса за A, 2 за B, остальные пропуск
+  M.castVote(m, alive[2].id, targetA.id);
+  M.castVote(m, alive[3].id, targetA.id);
+  M.castVote(m, alive[4].id, targetA.id);
+  M.castVote(m, alive[5].id, targetB.id);
+  M.castVote(m, alive[6].id, targetB.id);
+  M.resolveVotes(m);
+  assert.ok(m.meeting.result, 'результат голосования есть');
+  assert.strictEqual(m.meeting.result.ejected, targetA.id);
+  assert.strictEqual(m.state, M.STATE.EJECT);
+});
+
+test('равный счёт при большем пропуске — никого не изгоняют', () => {
+  const m = play(make(18), 3);
+  M.startMeeting(m, { kind: 'emergency', starterId: null });
+  m.meeting.phase = 'vote';
+  const alive = m.players.filter((p) => p.alive);
+  M.castVote(m, alive[0].id, alive[1].id);
+  M.castVote(m, alive[2].id, alive[3].id);
+  M.castVote(m, alive[4].id, null);
+  M.castVote(m, alive[5].id, null);
+  M.resolveVotes(m);
+  assert.strictEqual(m.meeting.result.ejected, null);
+});
+
+test('саботаж реактора: не починили — взрыв и победа саботажника', () => {
+  const m = play(make(19), 3);
+  const imp = m.players.find((p) => p.isImpostor);
+  imp.sabotageReadyAt = 0;
+  m.sabotage.active = null; // сбрасываем случайный саботаж ботов
+  m.sabotage.timer = 0;
+  const ok = M.action(m, imp.id, { type: 'sabotage', kind: 'reactor' });
+  assert.strictEqual(ok.ok, true);
+  m.sabotage.timer = 0.01;
+  M.tick(m, 0.05, {});
+  assert.strictEqual(m.state, M.STATE.END);
+  assert.strictEqual(m.result.winner, 'impostor');
+  assert.strictEqual(m.result.reason, 'reactor');
+});
+
+test('саботаж света: починка возвращает свет', () => {
+  const m = play(make(20), 3);
+  const imp = m.players.find((p) => p.isImpostor);
+  imp.sabotageReadyAt = 0;
+  m.sabotage.active = null; // сбрасываем случайный саботаж ботов
+  M.action(m, imp.id, { type: 'sabotage', kind: 'lights' });
+  assert.strictEqual(m.sabotage.active, 'lights');
+  assert.strictEqual(M.isLightsOut(m), true);
+  const crew = m.players.find((p) => !p.isImpostor && p.alive);
+  const pt = VP.ship.sabotagePoints.lights;
+  crew.body.x = pt.x; crew.body.y = pt.y;
+  const fixed = M.action(m, crew.id, { type: 'fixLights' });
+  assert.strictEqual(fixed.ok, true);
+  assert.strictEqual(M.isLightsOut(m), false);
+  assert.strictEqual(m.sabotage.active, null);
+});
+
+test('кислород: два кода — починка', () => {
+  const m = play(make(21), 3);
+  const imp = m.players.find((p) => p.isImpostor);
+  imp.sabotageReadyAt = 0;
+  M.action(m, imp.id, { type: 'sabotage', kind: 'o2' });
+  const crew = m.players.filter((p) => !p.isImpostor && p.alive);
+  for (const pointId of ['o2-a', 'o2-b']) {
+    const pt = VP.ship.sabotagePoints.o2.find((q) => q.id === pointId);
+    const c = crew[pointId === 'o2-a' ? 0 : 1];
+    c.body.x = pt.x; c.body.y = pt.y;
+    const opened = M.action(m, c.id, { type: 'o2Open', pointId });
+    assert.strictEqual(opened.ok, true);
+    const solved = M.action(m, c.id, { type: 'o2Solve', pointId, code: m.o2Codes[pointId] });
+    assert.strictEqual(solved.ok, true);
+  }
+  assert.strictEqual(m.sabotage.active, null);
+});
+
+test('неверный код кислорода не чинит', () => {
+  const m = play(make(22), 3);
+  const imp = m.players.find((p) => p.isImpostor);
+  imp.sabotageReadyAt = 0;
+  M.action(m, imp.id, { type: 'sabotage', kind: 'o2' });
+  const crew = m.players.find((p) => !p.isImpostor && p.alive);
+  const pt = VP.ship.sabotagePoints.o2[0];
+  crew.body.x = pt.x; crew.body.y = pt.y;
+  const res = M.action(m, crew.id, { type: 'o2Solve', pointId: pt.id, code: 'zzzz' });
+  assert.strictEqual(res.ok, false);
+  assert.ok(m.sabotage.active);
+});
+
+test('вентиляция: вход только саботажнику рядом с решёткой', () => {
+  const m = play(make(23), 3);
+  const imp = m.players.find((p) => p.isImpostor);
+  const vent = VP.ship.vents[0];
+  imp.body.x = vent.x; imp.body.y = vent.y + 20;
+  const entered = M.action(m, imp.id, { type: 'ventEnter' });
+  assert.strictEqual(entered.ok, true);
+  assert.strictEqual(imp.venting, true);
+  // В вентиляции нельзя убивать
+  const crew = m.players.find((p) => !p.isImpostor && p.alive);
+  crew.body.x = vent.x + 10; crew.body.y = vent.y;
+  imp.killReadyAt = 0;
+  assert.strictEqual(M.action(m, imp.id, { type: 'kill' }).ok, false);
+  // Выход
+  assert.strictEqual(M.action(m, imp.id, { type: 'ventExit' }).ok, true);
+  assert.ok(VP.ship.isFree(imp.body.x, imp.body.y, 8));
+});
+
+test('экипаж не может пользоваться вентиляцией', () => {
+  const m = play(make(24), 3);
+  const crew = m.players.find((p) => !p.isImpostor && p.alive);
+  const vent = VP.ship.vents[1];
+  crew.body.x = vent.x; crew.body.y = vent.y;
+  assert.strictEqual(M.action(m, crew.id, { type: 'ventEnter' }).ok, false);
+});
+
+test('все задания выполнены — победа экипажа', () => {
+  const m = play(make(25), 3);
+  for (const p of m.players) {
+    if (p.isImpostor) continue;
+    for (const t of p.tasks) {
+      t.done = true;
+    }
+  }
+  M.tick(m, M.DT, {});
+  assert.strictEqual(m.state, M.STATE.END);
+  assert.strictEqual(m.result.winner, 'crew');
+  assert.strictEqual(m.result.reason, 'tasks');
+});
+
+test('саботажник изгнан — победа экипажа после собрания', () => {
+  const m = play(make(26), 3);
+  const imp = m.players.find((p) => p.isImpostor);
+  M.startMeeting(m, { kind: 'emergency', starterId: null });
+  m.meeting.phase = 'vote';
+  for (const p of m.players) if (p.alive) M.castVote(m, p.id, imp.id);
+  M.resolveVotes(m);
+  m.ejection.timer = 0.01;
+  M.tick(m, 0.05, {});
+  assert.strictEqual(m.state, M.STATE.END);
+  assert.strictEqual(m.result.winner, 'crew');
+});
+
+test('детерминизм: один сид — одна партия', () => {
+  const a = make(777);
+  const b = make(777);
+  for (const [i, p] of a.players.entries()) {
+    assert.strictEqual(p.isImpostor, b.players[i].isImpostor);
+    assert.strictEqual(p.name, b.players[i].name);
+    assert.strictEqual(p.tasks.map((t) => t.uid).join(','), b.players[i].tasks.map((t) => t.uid).join(','));
+  }
+  play(a, 20); play(b, 20);
+  assert.strictEqual(a.state, b.state);
+  for (const [i, p] of a.players.entries()) {
+    assert.ok(Math.abs(p.body.x - b.players[i].body.x) < 1, 'расхождение позиции у ' + p.name);
+  }
+});
+
+test('снапшот скрывает роль и вентиляцию от чужих', () => {
+  const m = play(make(27), 3);
+  const imp = m.players.find((p) => p.isImpostor);
+  const crew = m.players.find((p) => !p.isImpostor);
+  const snap = VP.serialize.buildSnapshot(m, crew.id);
+  const impView = snap.players.find((p) => p.id === imp.id);
+  assert.strictEqual(impView.role, 'unknown', 'экипаж не видит роль саботажника');
+  const snapImp = VP.serialize.buildSnapshot(m, imp.id);
+  assert.strictEqual(snapImp.players.find((p) => p.id === imp.id).role, 'impostor');
+  // Вентиляция видна только владельцу
+  const vent = VP.ship.vents[0];
+  imp.body.x = vent.x; imp.body.y = vent.y;
+  M.action(m, imp.id, { type: 'ventEnter' });
+  const crewSnap = VP.serialize.buildSnapshot(m, crew.id);
+  const hidden = crewSnap.players.find((p) => p.id === imp.id);
+  assert.ok(hidden.hidden, 'чужой агент в венте скрыт');
+});

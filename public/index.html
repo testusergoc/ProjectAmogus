@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<meta name="theme-color" content="#04070c" />
+<title>VOID PROTOCOL · ГЕЛИОС-7</title>
+<meta name="description" content="VOID PROTOCOL — социальная игра на выживание: экипаж корабля «Гелиос-7» ищет саботажника. Онлайн и с ботами." />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23081018'/%3E%3Cellipse cx='32' cy='28' rx='15' ry='18' fill='%23e8433f'/%3E%3Cellipse cx='37' cy='24' rx='9' ry='7' fill='%23bfe9ff'/%3E%3Crect x='14' y='40' width='9' height='12' rx='4' fill='%238f1f1c'/%3E%3Crect x='27' y='40' width='9' height='12' rx='4' fill='%238f1f1c'/%3E%3C/svg%3E" />
+<link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<!-- ===== ВЕРХНИЙ HUD ===== -->
+<div id="hud" class="hidden">
+  <div class="hud-top">
+    <div class="hud-left">
+      <div class="card task-card">
+        <div class="card-label">ЗАДАНИЯ</div>
+        <div class="task-bar"><div class="task-bar-fill" id="taskFill"></div></div>
+        <div class="task-count" id="taskCount">0 / 0</div>
+      </div>
+      <div class="card room-card" id="roomCard">ОРАНЖЕРЕЯ</div>
+    </div>
+    <div class="hud-center">
+      <div id="sabotageBanner" class="sabotage-banner hidden">
+        <span class="sab-icon">⚠</span>
+        <span class="sab-text" id="sabText">САБОТАЖ</span>
+        <span class="sab-timer" id="sabTimer">0:00</span>
+      </div>
+      <div id="roleTag" class="role-tag hidden"></div>
+    </div>
+    <div class="hud-right">
+      <div class="card timer-card">
+        <div class="card-label">ДО КОНЦА СМЕНЫ</div>
+        <div class="timer-value" id="roundTimer">10:00</div>
+      </div>
+      <button class="icon-btn" id="btnSound" title="Звук (M)">🔊</button>
+      <button class="icon-btn" id="btnHelp" title="Управление">?</button>
+    </div>
+  </div>
+
+  <div class="hud-bottom">
+    <div class="minimap-wrap" id="minimapWrap">
+      <canvas id="minimap"></canvas>
+      <div class="minimap-label">ГЕЛИОС-7</div>
+    </div>
+    <div class="actions" id="actionBar">
+      <button class="action-btn" id="btnReport" data-key="R"><span class="ab-icon">☎</span><span class="ab-label">Отчёт</span><span class="ab-key">R</span></button>
+      <button class="action-btn danger" id="btnKill" data-key="E"><span class="ab-icon">✖</span><span class="ab-label">Убить</span><span class="ab-key">E</span></button>
+      <button class="action-btn" id="btnVent" data-key="Q"><span class="ab-icon">▤</span><span class="ab-label">Вент</span><span class="ab-key">Q</span></button>
+      <button class="action-btn" id="btnSabotage" data-key="S"><span class="ab-icon">⚡</span><span class="ab-label">Саботаж</span><span class="ab-key">S</span></button>
+      <button class="action-btn" id="btnTask" data-key="E"><span class="ab-icon">✦</span><span class="ab-label">Задание</span><span class="ab-key">E</span></button>
+      <button class="action-btn" id="btnUse" data-key="E"><span class="ab-icon">◉</span><span class="ab-label">Использовать</span><span class="ab-key">E</span></button>
+    </div>
+  </div>
+  <div id="toastWrap" class="toast-wrap"></div>
+  <div id="chatLog" class="chat-log"></div>
+</div>
+
+<!-- ===== МИНИ-ИГРА ===== -->
+<div id="taskModal" class="modal hidden">
+  <div class="modal-panel task-panel">
+    <div class="modal-head">
+      <div>
+        <div class="modal-kicker" id="taskKicker">ЗАДАНИЕ</div>
+        <h2 id="taskTitle">Проводка</h2>
+      </div>
+      <button class="close-btn" id="taskClose">✕</button>
+    </div>
+    <p class="task-hint" id="taskHint"></p>
+    <canvas id="taskCanvas"></canvas>
+    <div class="task-foot">
+      <span class="task-status" id="taskStatus">Выполняется…</span>
+      <span class="task-note">Esc — закрыть</span>
+    </div>
+  </div>
+</div>
+
+<!-- ===== СОБРАНИЕ ===== -->
+<div id="meetingScreen" class="overlay hidden">
+  <div class="meeting-strip" id="meetingStrip"></div>
+  <div class="meeting-body">
+    <div class="meeting-left">
+      <h2 id="meetingTitle">Экстренное собрание</h2>
+      <div class="meeting-sub" id="meetingSub"></div>
+      <div class="chat-window" id="meetingChat"></div>
+      <div class="chat-input-row">
+        <input id="chatInput" maxlength="140" placeholder="Написать в чат… (Enter)" autocomplete="off" />
+        <button class="primary sm" id="chatSend">→</button>
+      </div>
+    </div>
+    <div class="meeting-right">
+      <div class="vote-head">
+        <span id="votePhase">ОБСУЖДЕНИЕ</span>
+        <span id="voteTimer" class="mono">0:00</span>
+      </div>
+      <div class="vote-grid" id="voteGrid"></div>
+      <button class="primary wide" id="btnSkip">ПРОПУСТИТЬ ГОЛОС</button>
+      <div class="vote-note" id="voteNote"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ===== ВЫБРОС ===== -->
+<div id="ejectScreen" class="overlay hidden">
+  <div class="eject-space" id="ejectSpace">
+    <div class="eject-text" id="ejectText"></div>
+    <div class="eject-body" id="ejectBody"></div>
+    <div class="eject-verdict" id="ejectVerdict"></div>
+  </div>
+</div>
+
+<!-- ===== ИТОГИ ===== -->
+<div id="endScreen" class="overlay hidden">
+  <div class="end-panel">
+    <div class="end-badge" id="endBadge">ПОБЕДА</div>
+    <h1 id="endTitle">Экипаж победил</h1>
+    <p class="end-desc" id="endDesc"></p>
+    <div class="end-reveal" id="endReveal"></div>
+    <div class="end-stats" id="endStats"></div>
+    <div class="end-actions">
+      <button class="primary" id="btnAgain">Играть снова</button>
+      <button class="ghost" id="btnToMenu">В меню</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== МЕНЮ ===== -->
+<div id="menuScreen" class="screen">
+  <div class="starfield" id="menuStars"></div>
+  <div class="menu-wrap">
+    <header class="brand">
+      <div class="brand-mark">
+        <svg viewBox="0 0 64 64" aria-hidden="true"><ellipse cx="32" cy="27" rx="15" ry="18" fill="#e8433f"/><ellipse cx="37" cy="23" rx="9" ry="7" fill="#bfe9ff"/><rect x="13" y="39" width="9" height="13" rx="4" fill="#8f1f1c"/><rect x="26" y="39" width="9" height="13" rx="4" fill="#8f1f1c"/><rect x="14" y="22" width="6" height="17" rx="3" fill="#8f1f1c"/></svg>
+      </div>
+      <div>
+        <h1>VOID <span>PROTOCOL</span></h1>
+        <div class="brand-sub">СОЦИАЛЬНАЯ ИГРА НА ВЫЖИВАНИЕ · КОРАБЛЬ «ГЕЛИОС-7»</div>
+      </div>
+    </header>
+
+    <div class="menu-grid">
+      <div class="panel profile-panel">
+        <div class="panel-title">ЭКИПАЖ</div>
+        <div class="profile-row">
+          <div class="avatar-preview" id="avatarPreview"></div>
+          <div class="profile-fields">
+            <label>Позывной
+              <input id="nameInput" maxlength="14" placeholder="Ваш позывной" autocomplete="off" />
+            </label>
+            <label>Цвет скафандра</label>
+            <div class="color-row" id="colorRow"></div>
+          </div>
+        </div>
+        <div class="panel-foot">
+          <button class="primary xl" id="btnLocal">ИГРАТЬ ПРОТИВ БОТОВ</button>
+          <div class="hint-line">7 ботов · 1 саботажник · без интернета</div>
+        </div>
+      </div>
+
+      <div class="panel online-panel">
+        <div class="panel-title">СЕТЕВАЯ ИГРА</div>
+        <button class="primary wide" id="btnCreate">СОЗДАТЬ КОМНАТУ</button>
+        <div class="or"><span>или</span></div>
+        <div class="join-row">
+          <input id="codeInput" maxlength="4" placeholder="КОД" class="code-input" autocomplete="off" spellcheck="false" />
+          <button class="secondary" id="btnJoin">ВОЙТИ</button>
+        </div>
+        <div class="conn-status" id="connStatus">● соединение…</div>
+        <div class="online-note">Играйте с друзьями: один создаёт комнату, остальные вводят 4-значный код. Код можно скопировать в лобби.</div>
+        <button class="ghost sm" id="btnHow">КАК ИГРАТЬ</button>
+      </div>
+    </div>
+
+    <footer class="menu-foot">
+      <span>Canvas 2D · WebSocket · без зависимостей</span>
+      <span id="buildTag">v1.0</span>
+    </footer>
+  </div>
+</div>
+
+<!-- ===== ЛОББИ ===== -->
+<div id="lobbyScreen" class="screen hidden">
+  <div class="lobby-wrap">
+    <header class="lobby-head">
+      <div>
+        <div class="lobby-kicker">КОМНАТА</div>
+        <div class="lobby-code" id="lobbyCode">----</div>
+        <div class="lobby-name" id="lobbyName"></div>
+      </div>
+      <div class="lobby-head-actions">
+        <button class="ghost sm" id="btnCopyCode">Скопировать код</button>
+        <button class="ghost sm" id="btnLeaveLobby">Выйти</button>
+      </div>
+    </header>
+    <div class="lobby-body">
+      <div class="panel">
+        <div class="panel-title">ИГРОКИ <span id="lobbyCount">1/10</span></div>
+        <div class="lobby-players" id="lobbyPlayers"></div>
+        <div class="lobby-settings" id="lobbySettings">
+          <div class="setting-row">
+            <span>Саботажники</span>
+            <div class="stepper" data-setting="impostors">
+              <button data-delta="-1">−</button><span id="setImpostors">1</span><button data-delta="1">+</button>
+            </div>
+          </div>
+          <div class="setting-row">
+            <span>Ботов в игре</span>
+            <div class="stepper" data-setting="bots">
+              <button data-delta="-1">−</button><span id="setBots">6</span><button data-delta="1">+</button>
+            </div>
+          </div>
+          <div class="setting-note">Изменять настройки может только хост.</div>
+        </div>
+      </div>
+      <div class="panel lobby-chat-panel">
+        <div class="panel-title">ЧАТ ЛОББИ</div>
+        <div class="chat-window" id="lobbyChat"></div>
+        <div class="chat-input-row">
+          <input id="lobbyChatInput" maxlength="140" placeholder="Сообщение…" autocomplete="off" />
+          <button class="primary sm" id="lobbyChatSend">→</button>
+        </div>
+      </div>
+    </div>
+    <div class="lobby-foot">
+      <div class="lobby-tip" id="lobbyTip">Ждём экипаж…</div>
+      <button class="primary xl" id="btnStart">СТАРТ</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== РОЛЬ ===== -->
+<div id="roleScreen" class="overlay hidden">
+  <div class="role-stage" id="roleStage">
+    <div class="role-card" id="roleCard">
+      <div class="role-kicker">ВАША РОЛЬ</div>
+      <h1 id="roleName">ЧЛЕН ЭКИПАЖА</h1>
+      <div class="role-art" id="roleArt"></div>
+      <p id="roleDesc"></p>
+      <div id="rolePartners" class="role-partners"></div>
+      <div class="role-count" id="roleCount">3…</div>
+    </div>
+  </div>
+</div>
+
+<!-- ===== ПОМОЩЬ ===== -->
+<div id="helpModal" class="modal hidden">
+  <div class="modal-panel help-panel">
+    <div class="modal-head">
+      <div><div class="modal-kicker">БРИФИНГ</div><h2>Как играть</h2></div>
+      <button class="close-btn" id="helpClose">✕</button>
+    </div>
+    <div class="help-grid">
+      <div class="help-col">
+        <h3>ЦЕЛЬ</h3>
+        <p><b>Экипаж</b> выполняет задания и выясняет, кто саботажник. <b>Саботажник</b> убивает экипаж и ломает системы.</p>
+        <h3>УПРАВЛЕНИЕ</h3>
+        <ul class="keys">
+          <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / стрелки — движение</li>
+          <li><kbd>E</kbd> — задание / убить / использовать</li>
+          <li><kbd>R</kbd> — отчёт о трупе</li>
+          <li><kbd>Q</kbd> — вентиляция (саботажник)</li>
+          <li><kbd>S</kbd> — меню саботажа (саботажник)</li>
+          <li><kbd>Esc</kbd> — закрыть окно</li>
+          <li><kbd>M</kbd> — звук</li>
+          <li>Мобильный: левая половина — джойстик, правая — кнопки</li>
+        </ul>
+      </div>
+      <div class="help-col">
+        <h3>САБОТАЖ</h3>
+        <ul class="keys">
+          <li><b>Реактор</b> — двое должны удержать обе панели. Иначе — взрыв.</li>
+          <li><b>Кислород</b> — введите коды в двух отсеках.</li>
+          <li><b>Свет</b> — почините щит: реле 1→2→3→4.</li>
+        </ul>
+        <h3>ПРАВИЛА ГОЛОСОВАНИЯ</h3>
+        <p>Труп или кнопка в оранжерее запускают собрание. Большинство голосов выбрасывает игрока в космос. Пропуск голоса тоже вариант.</p>
+        <h3>СОВЕТ</h3>
+        <p>Не ходите поодиночке. Саботажник может исчезнуть в вентиляции — и появиться в другой части корабля.</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="joystick" class="joystick"><div class="knob"></div></div>
+<div id="rotateHint" class="rotate-hint hidden">Поверните устройство горизонтально для удобства</div>
+
+<script src="/src/core/util.js"></script>
+<script src="/src/world/ship.js"></script>
+<script src="/src/world/nav.js"></script>
+<script src="/src/game/data.js"></script>
+<script src="/src/game/minigames.js"></script>
+<script src="/src/game/match.js"></script>
+<script src="/src/game/serialize.js"></script>
+<script src="/js/net.js"></script>
+<script src="/js/audio.js"></script>
+<script src="/js/input.js"></script>
+<script src="/js/render.js"></script>
+<script src="/js/hud.js"></script>
+<script src="/js/main.js"></script>
+</body>
+</html>

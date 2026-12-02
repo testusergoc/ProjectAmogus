@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>VOID FORGE — ИИ-разработчики</title>
+<link rel="stylesheet" href="/app.css" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23091016'/%3E%3Cpath d='M10 22 L16 8 L22 22' stroke='%2350e3c2' stroke-width='2.5' fill='none'/%3E%3C/svg%3E" />
+</head>
+<body>
+<div class="app">
+  <!-- ЛЕВАЯ КОЛОНКА: задача и настройки -->
+  <aside class="side">
+    <header class="brand">
+      <div class="logo">◆</div>
+      <div>
+        <h1>VOID <span>FORGE</span></h1>
+        <p>мультиагентная фабрика кода</p>
+      </div>
+    </header>
+
+    <section class="block">
+      <label class="lbl">ЗАДАЧА ДЛЯ АГЕНТОВ</label>
+      <textarea id="task" rows="5" placeholder="Например: добавь систему достижений с сохранением в localStorage и экраном в меню"></textarea>
+      <div class="row">
+        <select id="provider" title="Модель-мозг"></select>
+        <button id="btnProbe" class="ghost" title="Проверить связь с моделью">проверить</button>
+      </div>
+      <input id="model" placeholder="модель (необязательно, напр. qwen-coder)" />
+      <div class="row checks">
+        <label class="chk"><input type="checkbox" id="dryRun" /> только план</label>
+        <label class="chk"><input type="checkbox" id="autoApply" /> писать без спроса</label>
+      </div>
+      <button id="btnRun" class="primary">ЗАПУСТИТЬ АГЕНТОВ</button>
+      <button id="btnCancel" class="ghost hidden">ОСТАНОВИТЬ</button>
+      <div id="status" class="status">готов к работе</div>
+    </section>
+
+    <section class="block">
+      <label class="lbl">КОМАНДА</label>
+      <ul class="agents" id="agents">
+        <li data-a="architect"><span>🗺️</span>Архитектор<i></i></li>
+        <li data-a="coder"><span>⚙️</span>Кодер<i></i></li>
+        <li data-a="reviewer"><span>🔍</span>Ревьюер<i></i></li>
+        <li data-a="fixer"><span>🔧</span>Починщик<i></i></li>
+        <li data-a="tests"><span>🧪</span>Тесты<i></i></li>
+        <li data-a="explainer"><span>📜</span>Летописец<i></i></li>
+      </ul>
+    </section>
+
+    <section class="block">
+      <label class="lbl">ПРОЕКТ</label>
+      <div id="files" class="files"></div>
+    </section>
+  </aside>
+
+  <!-- ПРАВАЯ КОЛОНКА: журнал, план, дифф -->
+  <main class="main">
+    <div class="tabs">
+      <button class="tab active" data-tab="log">ЖУРНАЛ</button>
+      <button class="tab" data-tab="plan">ПЛАН</button>
+      <button class="tab" data-tab="diff">ДИФФ</button>
+      <button class="tab" data-tab="file">ФАЙЛ</button>
+      <div class="spacer"></div>
+      <div id="stats" class="stats"></div>
+    </div>
+
+    <div class="pane active" id="pane-log">
+      <div class="log" id="log"></div>
+      <div id="ask" class="ask hidden">
+        <div class="ask-head">Агент хочет записать файл <code id="askPath"></code> <span id="askBytes"></span></div>
+        <pre id="askPreview"></pre>
+        <div class="row">
+          <button class="primary sm" id="askYes">РАЗРЕШИТЬ</button>
+          <button class="ghost sm" id="askNo">ОТКЛОНИТЬ</button>
+          <button class="ghost sm" id="askAll">РАЗРЕШИТЬ ВСЁ</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="pane" id="pane-plan">
+      <div id="planBody" class="plan"></div>
+    </div>
+
+    <div class="pane" id="pane-diff">
+      <div class="diffbar">
+        <span id="diffFiles"></span>
+        <div class="spacer"></div>
+        <button class="ghost sm hidden" id="btnRevert">ОТКАТИТЬ</button>
+        <button class="primary sm hidden" id="btnCommit">ЗАКОММИТИТЬ</button>
+      </div>
+      <pre id="diffBody" class="diff"></pre>
+    </div>
+
+    <div class="pane" id="pane-file">
+      <div class="diffbar"><span id="filePath">выберите файл слева</span></div>
+      <pre id="fileBody" class="diff"></pre>
+    </div>
+
+    <!-- модалка коммита -->
+    <div id="commitModal" class="modal hidden">
+      <div class="modal-card">
+        <h3>Коммит изменений</h3>
+        <textarea id="commitMsg" rows="5"></textarea>
+        <label class="chk"><input type="checkbox" id="commitPush" /> запушить в ветку</label>
+        <input id="commitBranch" placeholder="ветка (оставьте пусто = текущая)" />
+        <div class="row">
+          <button class="primary" id="commitGo">КОММИТ</button>
+          <button class="ghost" id="commitCancel">ОТМЕНА</button>
+        </div>
+        <pre id="commitOut" class="diff small"></pre>
+      </div>
+    </div>
+  </main>
+</div>
+<script src="/app.js"></script>
+</body>
+</html>

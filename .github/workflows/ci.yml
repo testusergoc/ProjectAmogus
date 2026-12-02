@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+
+jobs:
+  test:
+    name: Тесты и проверка синтаксиса
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: ['18', '20', '22']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Синтаксис всех JS-модулей
+        run: |
+          fail=0
+          while IFS= read -r f; do
+            node --check "$f" || { echo "::error file=$f::Синтаксическая ошибка"; fail=1; }
+          done < <(find src public/js server tools tests -name '*.js' -type f)
+          exit $fail
+      - name: Юнит-тесты
+        run: node --test tests/*.test.js
+      - name: Проверка загрузки сервера
+        run: |
+          PORT=8099 node server/index.js & sleep 2
+          curl -sf http://localhost:8099/api/health > /dev/null && echo "сервер отвечает"
+          kill %1
+
+  forge-smoke:
+    name: ИИ-фабрика (mock-модель, без сети)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Поднимаем mock-LLM и запускаем конвейер
+        run: |
+          node tests/fixtures/mock-llm.js & sleep 1
+          FORGE_MOCK_URL=http://localhost:18080/chat/completions \
+            node tools/forgeforge.js --provider mock --root=. "Добавь модуль статистики матча с тестами"
+      - name: Откатываем артефакты фабрики
+        run: git checkout -- . || true
