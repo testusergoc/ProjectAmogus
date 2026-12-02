@@ -69,7 +69,7 @@ function guard(root, changedFiles) {
     try { text = fs.readFileSync(path.join(root, rel), 'utf8'); } catch (e) { continue; }
     if (/-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(text)) themes.push({ file: rel, problem: 'приватный ключ в коде' });
     if (/(sk-[a-zA-Z0-9]{20,}|ghp_[a-zA-Z0-9]{30,})/.test(text)) themes.push({ file: rel, problem: 'похоже на секрет/токен' });
-    if (/\/^\s*(game|main)\.js$/.test(rel) && /eval\(/.test(text)) themes.push({ file: rel, problem: 'eval() в клиенте' });
+    if (/(^|\/)(game|main)\.js$/.test(rel) && /eval\(/.test(text)) themes.push({ file: rel, problem: 'eval() в клиенте' });
   }
   return { ok: themes.length === 0, problems: themes };
 }

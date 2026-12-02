@@ -1,0 +1,48 @@
+# AGENTS.md
+
+## Что в репозитории
+
+Два независимых проекта без npm-зависимостей:
+
+- **VOID PROTOCOL** — Among Us-подобная игра: `src/`, `public/`, `server/`, `tools/forge*`.
+- **AMOGUS: Cosmic Protocol** — отдельный Canvas-шутер: `index.html`, `style.css`, `game.js`.
+
+## Команды
+
+```bash
+node --test tests/*.test.js          # полный набор тестов
+PORT=8080 node server/index.js       # VOID PROTOCOL → http://localhost:8080
+node tools/forge-web.js              # панель ИИ-фабрики → http://localhost:8090
+node tools/forgeforge.js "задача"    # CLI-конвейер агентов
+node tools/forgeforge.js --providers # доступные LLM-провайдеры
+```
+
+Синтаксис всех модулей: `node --check <file>` (в CI проверяются `src public/js server tools tests`).
+
+## Архитектура VOID PROTOCOL
+
+- `src/core/util.js` — математика, ГПСЧ, геометрия.
+- `src/world/ship.js` — карта, комнаты, коллизии, видимость.
+- `src/world/nav.js` — сетка проходимости + A*.
+- `src/game/data.js` — цвета, роли, баланс.
+- `src/game/minigames.js` — мини-игры без DOM.
+- `src/game/match.js` — детерминированное ядро матча, боты, саботаж, собрания.
+- `src/game/serialize.js` — снапшоты с учётом зрителя.
+- `public/js/` — клиент: `main.js` (цикл/сеть), `hud.js`, `render.js`, `input.js`, `net.js`, `audio.js`.
+- `server/` — HTTP, самописный WebSocket, комнаты и авторитетный тик.
+
+Все модули `src/` — UMD/IIFE, экспортируют в `window.VP` / `globalThis.VP`.
+
+## Инварианты
+
+- Онлайн: сервер авторитетен, клиент отправляет только intents; снапшоты рассылаются 30 Гц.
+- Роли, вентиляция и убийца не должны попадать в снапшоты и события чужим клиентам.
+- Онлайн-клиенту не нужен `seed`: роли и задания назначает сервер.
+- Новые события ядра нужно и обработать в `handleEvent` (`server/rooms.js`), и добавить case в `processOnlineEvents` (`public/js/main.js`), иначе они потеряются.
+- `meeting` передаётся в снапшоте; клиент показывает его через `showOnlineMeeting`.
+- `tryMove` скользит по одной оси: при блокировке одной координаты вторая не должна применяться.
+- Локальная игра должна выставлять `ui.localId`, иначе UI не знает своего игрока.
+
+## Тесты
+
+`tests/rooms.test.js` проверяет серверный старт комнаты и приватность событий. Клиентский цикл браузера юнит-тестами не покрыт — при правках `public/js/main.js` нужна ручная проверка в браузере.
