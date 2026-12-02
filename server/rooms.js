@@ -789,7 +789,11 @@ function handleAction(client, msg) {
     send(client, { type: 'actionRateLimited', action: 'rateLimit' });
     return;
   }
-  const act = msg.action || {};
+  const act = msg.action;
+  if (!act || typeof act !== 'object' || Array.isArray(act)) {
+    send(client, { type: 'actionFailed', action: 'unknown' });
+    return;
+  }
   switch (act.type) {
     case 'kill': case 'report': case 'ventEnter': case 'ventExit': case 'ventNext': case 'ventPrev':
     case 'vote': case 'emergency': {

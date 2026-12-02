@@ -59,7 +59,7 @@
         // Пока таймер тикал, пользователь мог уйти в меню.
         if (manualClose) return;
         connect();
-      }, Math.min(6000, 600 * reconnectAttempts));
+      }, Math.min(8000, 600 * reconnectAttempts * reconnectAttempts));
     };
     socket.onerror = () => { /* onclose обработает */ };
   }

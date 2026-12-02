@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const path = require('path');
 const { EventEmitter } = require('events');
-const { WsConnection, MAX_MESSAGE } = require(path.join(__dirname, '..', 'server', 'ws.js'));
+const { WsConnection, MAX_MESSAGE, MAX_FRAGMENTS } = require(path.join(__dirname, '..', 'server', 'ws.js'));
 
 class FakeSocket extends EventEmitter {
   constructor() {
@@ -94,4 +94,14 @@ test('WsConnection не смешивает новый data-фрейм с нез�
   socket.emit('data', frame(0x1, 'first', { fin: false }));
   socket.emit('data', frame(0x1, 'second', { fin: true }));
   assert.strictEqual(conn.closed, true);
+});
+test('WsConnection ограничивает число фрагментов', () => {
+  const { socket, conn } = connect();
+  socket.emit('data', frame(0x1, 'a', { fin: false }));
+  for (let i = 0; i < MAX_FRAGMENTS + 2; i++) {
+    if (conn.closed) break;
+    socket.emit('data', frame(0x0, 'b', { fin: false }));
+  }
+  assert.strictEqual(conn.closed, true);
+  assert.strictEqual(socket.ended, true);
 });

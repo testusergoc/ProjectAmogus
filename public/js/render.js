@@ -527,6 +527,7 @@
 
     /* ---------- отрисовка ---------- */
     render(view) {
+      if (!this.ctx || !this.canvas) return;
       const ctx = this.ctx;
       const { w, h } = this;
       this.renderBackground();
