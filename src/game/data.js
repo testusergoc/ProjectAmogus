@@ -71,12 +71,14 @@
     killDistance: 46,
     killCooldown: 14,
     killCooldownAfterMeeting: 12,
+    // Множитель кулдауна убийства при двух и более саботажниках.
+    killCooldownTwoImpsMul: 2.2,
     sabotageCooldown: 26,
     reportDistance: 62,
     taskDistance: 60,
     taskCount: 6,
     meetingTime: 34,
-    discussTime: 4,
+    discussTime: 6,
     emergencyCooldown: 22,
     emergencyButtonUses: 1,
     reactorTime: 42,
@@ -98,6 +100,9 @@
     doorsTime: 18,
     doorsMaxClosed: 2,
     botKillChance: 0.9,
+    // Сколько секунд бот идёт к одной задаче, прежде чем признать её
+    // недостижимой и взяться за следующую.
+    taskRetryTime: 22,
   };
 
   const SABOTAGES = [

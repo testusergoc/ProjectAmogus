@@ -30,8 +30,10 @@
         : (p.role === VP.data.ROLE.ENGINEER ? 'engineer' : (reveal ? 'crew' : 'unknown')),
       venting: viewer && p.id === viewer.id ? !!p.venting : false,
       hidden: !!p.venting && !(viewer && p.id === viewer.id),
-      corpseX: p.alive ? null : Math.round(p.corpseX),
-      corpseY: p.alive ? null : Math.round(p.corpseY),
+      // Math.round(null) === 0: труп «в углу карты» появлялся у игроков без
+      // оставленного трупа (вышедшие, ещё не убитые). Оставляем null.
+      corpseX: p.alive || p.corpseX == null ? null : Math.round(p.corpseX),
+      corpseY: p.alive || p.corpseY == null ? null : Math.round(p.corpseY),
       killedAt: p.alive ? null : p.killedAt,
       bot: !!p.bot,
       disconnected: !!p.disconnected,

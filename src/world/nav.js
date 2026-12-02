@@ -185,12 +185,25 @@
       }
     }
     pts.shift(); // стартовая точка не нужна
-    if (pts.length) pts[pts.length - 1] = { x: goalX, y: goalY };
+    if (pts.length) {
+      // Финальную точку отдаём как есть только если до неё реально можно
+      // дойти: цель внутри мебели/запертой двери иначе «притягивала» бота
+      // к преграде, он упирался в неё и осциллировал до конца матча.
+      const last = pts[pts.length - 1];
+      if (lineWalkable(last.x, last.y, goalX, goalY)) pts[pts.length - 1] = { x: goalX, y: goalY };
+    }
     return pts;
   }
 
+  /** Проходима ли клетка под точкой (без поиска ближайшей). */
+  function isWalkableAt(x, y) {
+    if (!grid) build();
+    const c = toCell(x, y);
+    return isWalkable(c.gx, c.gy);
+  }
+
   VP.nav = {
-    CELL, build, findPath, lineWalkable, nearestWalkableCell,
+    CELL, build, findPath, lineWalkable, nearestWalkableCell, isWalkableAt,
     get ready() { return !!grid; },
     get grid() { return grid; },
   };
