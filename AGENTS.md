@@ -45,6 +45,7 @@ node tools/forgeforge.js --providers # доступные LLM-провайдер
 - `buildSnapshot` отдаёт `result` (`winner`/`reason`); экран итогов без `gameOver` восстанавливается по нему, а `reveal` уходит до `gameOver`.
 - `tickRoom` в `server/rooms.js` тоже кладёт `result` в живой снапшот; иначе `showEndFromSnap` не сработает.
 - Победа по заданиям считается только по живым членам экипажа: `countTasksDone`/`countTasksTotal` не учитывают мёртвых и саботажников.
+- `startRoom` переназначает роли своим RNG мимо `assignRoles`: инвариант «1..n-1 саботажников» нужно держать и там, иначе комната из одного человека получает роль импостера.
 - Лимит саботажников один для настроек и `startRoom` (`maxImpostors`); при изменении ботов существующий выбор пересчитывается.
 - `completeTask` проверяет `STATE.PLAY` и дистанцию в ядре; сервер использует тот же радиус и отправляет `taskAccepted` только при `res.ok`.
 - Починка саботажа в ядре тоже проверяет `STATE.PLAY` и дистанцию: `fixLights`, `enterO2`, `solveO2`, `setReactorPad`.
