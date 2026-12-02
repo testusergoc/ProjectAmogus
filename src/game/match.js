@@ -185,7 +185,7 @@
     const pool = match.rng.shuffle(match.players.slice());
     const impostors = pool.slice(0, impCount);
     for (const p of match.players) {
-      p.isImpostor = impostors.indexOf(p) !== -1;
+      p.isImpostor = impostors.indexOf(p) !== -1 || p.role === VP.data.ROLE.IMPOSTOR;
       p.role = p.isImpostor ? VP.data.ROLE.IMPOSTOR : VP.data.ROLE.CREW;
     }
     // Саботажник не может быть единственным «боеспособным» — норм, роли уже выданы.
