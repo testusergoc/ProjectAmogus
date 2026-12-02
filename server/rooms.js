@@ -28,6 +28,8 @@ nav.build();
 const TICK_MS = 1000 / M.TICK_RATE;
 const SNAPSHOT_EVERY = 2; // кадров
 const MAX_CLIENTS = 10;
+const ACTION_WINDOW_MS = 5000;
+const MAX_ACTIONS_PER_WINDOW = 20;
 
 let nextClientId = 1;
 const clients = new Map(); // conn -> client
@@ -291,6 +293,7 @@ function startRoom(room) {
   }
   match.stats.tasksTotal = M.countTasksTotal(match);
   match.humanIds = room.clients.map((c) => c.id);
+  for (const c of room.clients) c.actionTimes = [];
   room.match = match;
   room.state = 'playing';
   room.startAt = Date.now();
@@ -665,30 +668,57 @@ function handleMessage(client, msg) {
   }
 }
 
+function rejectAction(client, act, msg) {
+  send(client, { type: 'actionFailed', action: act.type, reason: msg && msg.reasonSeq });
+}
+
+/** Токен-бакет действий: не даёт одному клиенту забить сервер. */
+function allowAction(client, now) {
+  const t = now == null ? Date.now() : now;
+  const recent = (client.actionTimes || []).filter((ts) => t - ts < ACTION_WINDOW_MS);
+  if (recent.length >= MAX_ACTIONS_PER_WINDOW) {
+    client.actionTimes = recent;
+    return false;
+  }
+  recent.push(t);
+  client.actionTimes = recent;
+  return true;
+}
+
 function handleAction(client, msg) {
   const room = client.room;
   const match = room && room.match;
   if (!match) return;
   const p = M.getPlayer(match, client.id);
   if (!p) return;
+  if (!allowAction(client)) {
+    send(client, { type: 'actionRateLimited', action: 'rateLimit' });
+    return;
+  }
   const act = msg.action || {};
   switch (act.type) {
     case 'kill': case 'report': case 'ventEnter': case 'ventExit': case 'ventNext': case 'ventPrev':
     case 'vote': case 'emergency': {
+      if (!p.alive && act.type !== 'vote') { rejectAction(client, act, msg); break; }
       const res = M.action(match, client.id, act);
-      if (!res.ok) send(client, { type: 'actionFailed', action: act.type, reason: msg.reasonSeq });
+      if (!res.ok) rejectAction(client, act, msg);
       break;
     }
     case 'sabotage': {
+      if (!p.alive || !p.isImpostor) { rejectAction(client, act, msg); break; }
       const res = M.action(match, client.id, act);
-      // Раньше отказ приходил молча: импостер жал саботаж и не понимал,
-      // почему ничего не произошло (кулдаун? уже активен? не он?).
-      if (!res.ok) send(client, { type: 'actionFailed', action: act.type, reason: msg.reasonSeq });
+      if (!res.ok) rejectAction(client, act, msg);
       break;
     }
-    case 'reactorPad':
-      M.action(match, client.id, act);
+    case 'reactorPad': {
+      if (!Number.isInteger(act.index) || act.index < 0 || act.index > 1 || typeof act.holding !== 'boolean') {
+        rejectAction(client, act, msg);
+        break;
+      }
+      const res = M.action(match, client.id, act);
+      if (!res.ok) rejectAction(client, act, msg);
       break;
+    }
     case 'fixLights': {
       // Валидация: обычный член экипажа — только у электрощита, инженер — издалека.
       const pt = VP.ship.sabotagePoints.lights;
@@ -702,11 +732,18 @@ function handleAction(client, msg) {
       break;
     }
     case 'o2Open': {
-      M.action(match, client.id, act);
+      if (!p.alive || typeof act.pointId !== 'string') { rejectAction(client, act, msg); break; }
+      const res = M.action(match, client.id, act);
+      if (!res.ok) rejectAction(client, act, msg);
       break;
     }
     case 'o2Solve': {
-      M.action(match, client.id, act);
+      if (!p.alive || typeof act.pointId !== 'string' || typeof act.code !== 'string') {
+        rejectAction(client, act, msg);
+        break;
+      }
+      const res = M.action(match, client.id, act);
+      if (!res.ok) rejectAction(client, act, msg);
       break;
     }
     case 'taskComplete': {
@@ -722,7 +759,14 @@ function handleAction(client, msg) {
       break;
     }
     case 'taskProgress': {
-      M.action(match, client.id, act);
+      if (!p.alive || typeof act.uid !== 'string'
+        || typeof act.progress !== 'number' || !Number.isFinite(act.progress)
+        || act.progress < 0 || act.progress > 1) {
+        rejectAction(client, act, msg);
+        break;
+      }
+      const res = M.action(match, client.id, act);
+      if (!res.ok) rejectAction(client, act, msg);
       break;
     }
     default:

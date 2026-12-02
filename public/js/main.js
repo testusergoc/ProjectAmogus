@@ -273,6 +273,9 @@
       VP.audio.play('task');
     });
     net.on('taskRejected', () => ui.toast('Слишком далеко от терминала', 'warn'));
+    net.on('actionRateLimited', () => {
+      ui.toast('Слишком много действий подряд. Подождите немного.', 'warn', 1800);
+    });
     net.on('actionFailed', (m) => {
       // Раньше сервер сообщал об отказе, а клиент молчал — игрок не понимал,
       // почему убийство или голос не сработали.
@@ -1012,8 +1015,8 @@
     if (!g) return;
     const R = B.playerRadius;
     if (ship.isFree(g.x + dx, g.y + dy, R)) { g.x += dx; g.y += dy; return; }
-    if (ship.isFree(g.x + dx, g.y, R)) { g.x += dx; return; }
-    if (ship.isFree(g.x, g.y + dy, R)) { g.y += dy; }
+    if (dx !== 0 && ship.isFree(g.x + dx, g.y, R)) { g.x += dx; return; }
+    if (dy !== 0 && ship.isFree(g.x, g.y + dy, R)) { g.y += dy; }
   }
 
   /* =========================================================
