@@ -807,11 +807,11 @@
    *  Чат и голоса ботов
    * ========================================================= */
   const CHAT_LINES = {
-    accuse: ['{a}: {b} был рядом с телом, я видел.', '{a}: Меня бесит, что {b} молчит.', '{a}: {b}, где ты был?', '{a}: Голосую за {b}, слишком тихо себя ведёт.'],
-    defend: ['{a}: Я выполнял задания, проверьте прогресс.', '{a}: Я вообще не заходил туда.', '{a}: Меня подставляют, серьёзно.'],
-    skip: ['{a}: Недостаточно данных, пропускаю.', '{a}: Давайте пропустим и просто поиграем.', '{a}: Никого не заметил.'],
-    witness: ['{a}: Видел, как {b} выходил из вентиляции!', '{a}: {b} и {c} вместе пошли в сторону {room}.'],
-    panic: ['{a}: Реактор! Кто-нибудь, бегите туда!', '{a}: Свет вырубило, сидите на месте.'],
+    accuse: ['{b} был рядом с телом, я видел.', 'Меня бесит, что {b} молчит.', '{b}, где ты был?', 'Голосую за {b}, слишком тихо себя ведёт.'],
+    defend: ['Я выполнял задания, проверьте прогресс.', 'Я вообще не заходил туда.', 'Меня подставляют, серьёзно.'],
+    skip: ['Недостаточно данных, пропускаю.', 'Давайте пропустим и просто поиграем.', 'Никого не заметил.'],
+    witness: ['Видел, как {b} выходил из вентиляции!', '{b} и {c} вместе пошли в сторону {room}.'],
+    panic: ['Реактор! Кто-нибудь, бегите туда!', 'Свет вырубило, сидите на месте.'],
   };
 
   function fill(tpl, vars) {
@@ -837,22 +837,25 @@
       if (target && bot.isImpostor) {
         // Саботажник подставляет «мирного» подозреваемого.
         const scapegoat = match.rng.pick(others.filter((q) => !q.isImpostor).length ? others.filter((q) => !q.isImpostor) : others);
-        pool = CHAT_LINES.accuse; vars = { a: bot.name, b: scapegoat.name };
+        pool = CHAT_LINES.accuse; vars = { b: scapegoat.name };
       } else if (target && (r < 0.45 || bot.ai.sawVent)) {
         const imp = match.players.find((q) => q.isImpostor && q.alive && q !== bot);
-        if (imp && bot.ai.sawVent) { pool = CHAT_LINES.witness; vars = { a: bot.name, b: imp.name, c: match.rng.pick(alive).name, room: bot.ai.sawVentRoom || 'трюм' }; }
-        else { pool = CHAT_LINES.accuse; vars = { a: bot.name, b: target.name }; }
+        if (imp && bot.ai.sawVent) { pool = CHAT_LINES.witness; vars = { b: imp.name, c: match.rng.pick(alive).name, room: bot.ai.sawVentRoom || 'трюм' }; }
+        else { pool = CHAT_LINES.accuse; vars = { b: target.name }; }
       } else if (r < 0.7) {
-        pool = CHAT_LINES.defend; vars = { a: bot.name };
+        pool = CHAT_LINES.defend; vars = {};
       } else {
-        pool = CHAT_LINES.skip; vars = { a: bot.name };
+        pool = CHAT_LINES.skip; vars = {};
       }
       m.chat.push({ fromId: bot.id, text: fill(match.rng.pick(pool), vars) });
     }
     // Реакция на саботаж до собрания.
     if (match.sabotage.active) {
-      const others = alive.filter((p) => !p.bot ? false : true);
-      if (others.length) m.chat.push({ fromId: match.rng.pick(others).id, text: fill(match.rng.pick(CHAT_LINES.panic), { a: match.rng.pick(others).name }) });
+      const others = alive.filter((p) => p.bot);
+      if (others.length) {
+        const author = match.rng.pick(others);
+        m.chat.push({ fromId: author.id, text: match.rng.pick(CHAT_LINES.panic) });
+      }
     }
     m.chat = m.chat.slice(0, 8);
   }

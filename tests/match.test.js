@@ -687,3 +687,24 @@ test('импостер-бот реально убивает, когда жерт
   }
   assert.ok(killed, 'жертва в одиночестве должна погибнуть');
 });
+
+test('реплики ботов не дублируют имя автора', () => {
+  // В шаблонах было "{a}: ...", а клиент и так печатает имя автора перед
+  // репликой — получалось «Борис Борис: я вообще не заходил туда».
+  const m = play(make(5), 45);
+  m.state = M.STATE.PLAY;
+  m.meeting = null;
+  const crew = m.players.find((p) => p.alive && !p.isImpostor);
+  const em = VP.ship.sabotagePoints.emergency;
+  crew.body.x = em.x; crew.body.y = em.y;
+  assert.strictEqual(M.action(m, crew.id, { type: 'emergency' }).ok, true);
+  assert.ok(m.meeting.chat.length > 0, 'боты что-то говорят');
+
+  for (const line of m.meeting.chat) {
+    const author = m.players.find((p) => p.id === line.fromId);
+    assert.ok(author, 'автор реплики существует');
+    assert.ok(!line.text.includes('{'), 'нет незаполненных подстановок: ' + line.text);
+    assert.ok(!line.text.startsWith(author.name + ':'),
+      'имя автора не дублируется в тексте: ' + line.text);
+  }
+});
