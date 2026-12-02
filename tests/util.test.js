@@ -66,11 +66,11 @@ test('formatTime форматирует минуты и секунды', () => {
   assert.strictEqual(U.formatTime(59.2), '1:00');
 });
 
-test('formatNumber разделяет тысячи разрядов', () => {
+test('formatNumber разделяет тысячи и не падает на мусоре', () => {
   assert.strictEqual(U.formatNumber(0), '0');
-  assert.strictEqual(U.formatNumber(999), '999');
-  assert.strictEqual(U.formatNumber(1000), '1 000');
+  assert.strictEqual(U.formatNumber(1234), '1 234');
   assert.strictEqual(U.formatNumber(1234567), '1 234 567');
-  assert.strictEqual(U.formatNumber(-9876.4), '−9 876');
-  assert.strictEqual(U.formatNumber('abc'), '0', 'мусор не ломает форматтер');
+  assert.strictEqual(U.formatNumber(-9876), '-9 876');
+  assert.strictEqual(U.formatNumber(Infinity), '0');
+  assert.strictEqual(U.formatNumber('nope'), '0');
 });

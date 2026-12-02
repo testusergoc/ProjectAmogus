@@ -1477,7 +1477,8 @@
       if (!candidates.length) return;
       let best = null, bestScore = Infinity;
       for (const c of candidates) {
-        const d = Math.hypot(c.body.x - p.body.x, c.body.y - p.body.y);
+        const ddx = c.body.x - p.body.x, ddy = c.body.y - p.body.y;
+        const d = Math.sqrt(ddx * ddx + ddy * ddy);
         // приоритет — одиночки (нет союзников рядом)
         // Одиночку видно только по линии взгляда — как в реальной игре.
         const allies = match.players.filter((q) => {

@@ -9,9 +9,8 @@ const { EventEmitter } = require('events');
 
 const GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 const MAX_MESSAGE = 256 * 1024;
-// Сколько кусков может быть в одном сообщении: 1024 куска по 256 байт
-// покрывают любой легальный пакет, но не дают копить бесконечный массив.
-const MAX_FRAGMENTS = 1024;
+/** Много пустых continuation-фреймов не должны раздувать массив. */
+const MAX_FRAGMENTS = 64;
 
 class WsConnection extends EventEmitter {
   constructor(socket, req) {
@@ -90,8 +89,6 @@ class WsConnection extends EventEmitter {
     switch (f.opcode) {
       case 0x0: // continuation
         if (!this.fragments.length) { this.close(1002); return; }
-        // Лимит по байтам не спасает от тысяч пустых фрагментов: массив
-        // фрагментов рос без ограничения и съедал память сервера.
         if (this.fragments.length >= MAX_FRAGMENTS) { this.close(1009); return; }
         this.fragmentBytes += f.payload.length;
         if (this.fragmentBytes > MAX_MESSAGE) { this.close(1009); return; }
@@ -199,4 +196,4 @@ function attach(httpServer, onConnection) {
   });
 }
 
-module.exports = { attach, WsConnection, MAX_MESSAGE };
+module.exports = { attach, WsConnection, MAX_MESSAGE, MAX_FRAGMENTS };

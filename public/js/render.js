@@ -529,7 +529,7 @@
     render(view) {
       // Канвас бывает не инициализирован (до загрузки страницы, на скрытой
       // вкладке w/h = 0) — раньше кадр падал на ctx.save() с null.
-      if (!this.ctx || this.w <= 0 || this.h <= 0) return;
+      if (!this.ctx || !this.canvas || this.w <= 0 || this.h <= 0) return;
       const ctx = this.ctx;
       const { w, h } = this;
       this.renderBackground();

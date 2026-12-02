@@ -138,6 +138,15 @@
     return m + ':' + (s < 10 ? '0' : '') + s;
   }
 
+  /** Число с разделителями тысяч: 1234567 -> «1 234 567». */
+  function formatNumber(value) {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return '0';
+    const r = Math.round(n);
+    // Знак выносим отдельно, иначе минус «съедается» разбиением на разряды.
+    return (r < 0 ? '-' : '') + String(Math.abs(r)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+  }
+
   /** Простой кольцевой буфер среднего значения (сглаживание). */
   function makeSmoother(size, initial) {
     const buf = new Float32Array(size).fill(initial || 0);
@@ -147,19 +156,6 @@
       push(v) { sum -= buf[i]; buf[i] = v; sum += v; i = (i + 1) % size; },
       get value() { return sum / buf.length; },
     };
-  }
-
-  /** Форматирование числа с разделителями тысяч: 12345 -> «12 345». */
-  function formatNumber(n) {
-    const value = Math.round(Number(n) || 0);
-    const sign = value < 0 ? '−' : '';
-    const digits = Math.abs(value).toString();
-    let out = '';
-    for (let i = 0; i < digits.length; i++) {
-      if (i > 0 && (digits.length - i) % 3 === 0) out += ' ';
-      out += digits[i];
-    }
-    return sign + out;
   }
 
   VP.util = {
