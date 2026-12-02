@@ -28,10 +28,13 @@ nav.build();
 const TICK_MS = 1000 / M.TICK_RATE;
 const SNAPSHOT_EVERY = 2; // кадров
 const MAX_CLIENTS = 10;
+const MAX_ACTIONS_PER_5S = 20; // защита от спама действий
 
 let nextClientId = 1;
 const clients = new Map(); // conn -> client
 const rooms = new Map();   // code -> room
+// Track recent actions per client for rate limiting
+const actionHistory = new Map(); // clientId -> [timestamps]
 
 const ADJ = ['ГИПЕР', 'ТИХИЙ', 'ЗЛОЙ', 'НЕМОЙ', 'СТАЛЬНОЙ', 'ПУСТОЙ', 'СКРЫТЫЙ', 'ДРЕВНИЙ', 'СВЕТЛЫЙ', 'ХОЛОДНЫЙ'];
 const NOUN = ['ВАКУУМ', 'ГЕЛИОС', 'НЕБУЛА', 'КВАЗАР', 'ПУЛЬСАР', 'ОРБИТА', 'ПРИЗРАК', 'КОМЕТА', 'АСТРА', 'ДРЕЙФ'];
@@ -427,6 +430,7 @@ function onConnection(conn) {
   conn.on('close', () => {
     leaveRoom(client);
     clients.delete(conn);
+    actionHistory.delete(client.id);
   });
 }
 
@@ -527,6 +531,16 @@ function handleAction(client, msg) {
   if (!match) return;
   const p = M.getPlayer(match, client.id);
   if (!p) return;
+  // Rate limiting: reject if too many actions in 5 seconds
+  const now = match.time;
+  const history = actionHistory.get(client.id) || [];
+  const recent = history.filter((t) => now - t < 5);
+  if (recent.length >= MAX_ACTIONS_PER_5S) {
+    send(client, { type: 'actionRateLimited', reason: 'too many actions' });
+    return;
+  }
+  history.push(now);
+  actionHistory.set(client.id, history.slice(-100)); // keep last 100 timestamps
   const act = msg.action || {};
   switch (act.type) {
     case 'kill': case 'report': case 'ventEnter': case 'ventExit': case 'ventNext': case 'ventPrev':
