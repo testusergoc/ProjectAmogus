@@ -975,14 +975,21 @@
         const crew = alive.filter((q) => !q.isImpostor && q !== bot);
         if (crew.length && match.rng.chance(0.72)) target = match.rng.pick(crew);
       } else {
-        const imp = match.players.find((q) => q.isImpostor && q.alive);
-        if (imp && imp.revealedAt === match.time - 1) target = imp;
-        else if (imp && bot.ai.suspectId && match.rng.chance(0.35)) target = getPlayer(match, bot.ai.suspectId);
-        else if (imp && match.meeting.victimId && match.rng.chance(0.5)) {
-          // Ищем, кто был рядом с телом.
+        // Мирный голосует по подозрению; если подозрения нет — по близости
+        // к телу, иначе иногда случайно, чтобы не выглядеть роботом.
+        if (bot.ai.suspectId) {
+          target = getPlayer(match, bot.ai.suspectId);
+          if (target && !target.alive) target = null;
+        }
+        if (!target && match.meeting.victimId) {
           const victim = getPlayer(match, match.meeting.victimId);
-          const near = alive.filter((q) => q !== bot && q.alive && !q.isImpostor && victim && Math.hypot(q.body.x - victim.body.x, q.body.y - victim.body.y) < 90);
-          if (near.length) target = match.rng.pick(near);
+          const near = alive.filter((q) => q !== bot && q.alive && !q.isImpostor && victim
+            && Math.hypot(q.body.x - victim.body.x, q.body.y - victim.body.y) < 90);
+          if (near.length && match.rng.chance(0.6)) target = match.rng.pick(near);
+        }
+        if (!target && match.rng.chance(0.15)) {
+          const crew = alive.filter((q) => !q.isImpostor && q !== bot);
+          if (crew.length) target = match.rng.pick(crew);
         }
       }
       castVote(match, bot.id, target ? target.id : null);
@@ -1117,8 +1124,10 @@
     const ai = p.ai;
     const body = p.body;
     if (!target) return false;
-    const d = Math.hypot(target.x - body.x, target.y - body.y);
-    if (d < 8) { body.moving = false; return true; }
+    const dx0 = target.x - body.x, dy0 = target.y - body.y;
+    const d2 = dx0 * dx0 + dy0 * dy0;
+    if (d2 < 64) { body.moving = false; return true; }
+    const d = Math.sqrt(d2);
     if (ai.sidestep && match.time < ai.sidestep.until) {
       target = ai.sidestep;
     } else if (ai.sidestep) {
