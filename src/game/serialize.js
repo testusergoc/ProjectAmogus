@@ -58,6 +58,7 @@
   function serializeMeeting(match, viewerId) {
     const m = match.meeting;
     if (!m) return null;
+    const viewer = viewerId ? match.players.find((p) => p.id === viewerId) : null;
     return {
       kind: m.kind,
       starterId: m.starterId,
@@ -69,6 +70,8 @@
       // Полный список голосов остаётся на сервере; клиент видит только счётчики.
       tally: tallyVotes(m.votes),
       myVote: viewerId ? (m.votes[viewerId] || null) : null,
+      youId: viewerId || null,
+      youAlive: viewer ? !!viewer.alive : null,
       votedCount: m.votedCount,
       result: m.result || null,
       alive: match.players.filter((p) => p.alive).map((p) => p.id),

@@ -115,6 +115,20 @@ test('снапшот собрания не раскрывает голоса, н
   assert.strictEqual(ev.votedCount, 2);
 });
 
+test('снапшот собрания сообщает зрителю его id и живость', () => {
+  const match = globalThis.VP.match.createMatch({ seed: 79, bots: 3, impostors: 1 });
+  globalThis.VP.match.startMeeting(match, { kind: 'emergency', starterId: match.players[0].id });
+  const viewer = match.players.find((p) => p.alive);
+
+  const snap = globalThis.VP.serialize.buildSnapshot(match, viewer.id);
+  assert.strictEqual(snap.meeting.youId, viewer.id);
+  assert.strictEqual(snap.meeting.youAlive, true);
+
+  viewer.alive = false;
+  const dead = globalThis.VP.serialize.buildSnapshot(match, viewer.id);
+  assert.strictEqual(dead.meeting.youAlive, false, 'мёртвый зритель видит свой статус');
+});
+
 test('filterEventsFor доставляет приватные события только адресатам', () => {
   const match = globalThis.VP.match.createMatch({ seed: 78, bots: 3, impostors: 1 });
   const imp = match.players.find((p) => p.isImpostor);

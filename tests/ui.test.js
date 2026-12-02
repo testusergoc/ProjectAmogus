@@ -175,3 +175,27 @@ test('клиент: экран итогов восстанавливается �
     'роль саботажника раскрыта');
   assert.match(doc.getElementById('endStats').textContent, /Саботажников/);
 });
+
+test('клиент: мёртвый зритель не голосует и не пишет', { skip: !JSDOM && 'jsdom не установлен' }, (t) => {
+  const { window } = bootClient(t);
+  const ui = window.VP.game.ui;
+  const doc = window.document;
+  ui.localId = 'me';
+
+  ui.showMeeting({
+    kind: 'emergency', phase: 'vote', timeLeft: 10, discussLeft: 0, chat: [],
+    votedCount: 0, tally: {}, myVote: null, youId: 'me', youAlive: false,
+    alive: ['p2'],
+    // Список all намеренно без зрителя: HUD должен опереться на youAlive.
+    all: [
+      { id: 'p2', name: 'Второй', alive: true, colorId: 'blue' },
+    ],
+  });
+
+  assert.strictEqual(doc.getElementById('chatInput').disabled, true, 'чат отключён');
+  assert.strictEqual(doc.getElementById('btnSkip').disabled, true, 'пропуск отключён');
+  for (const card of doc.getElementById('voteGrid').children) {
+    assert.strictEqual(card.disabled, true, 'карточки голосования отключены');
+  }
+  assert.match(doc.getElementById('voteNote').textContent, /Мёртвые/);
+});
