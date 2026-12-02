@@ -560,6 +560,11 @@ test('сервер отклоняет мусорные действия до я�
   T.handleMessage(badO2, { type: 'action', action: { type: 'o2Solve', pointId: 42, code: {} } });
   assert.ok(badO2.msgs.some((m) => m.type === 'actionFailed'), 'плохой o2Solve отклонён');
 
+  const badShape = fakeClient(crew.id, crew.name);
+  badShape.room = room;
+  T.handleMessage(badShape, { type: 'action', action: 'kill' });
+  assert.ok(badShape.msgs.some((m) => m.type === 'actionFailed'), 'не-объект отклонён');
+
   const badProgress = fakeClient(crew.id, crew.name);
   badProgress.room = room;
   T.handleMessage(badProgress, { type: 'action', action: { type: 'taskProgress', uid: 't', progress: Infinity } });

@@ -65,3 +65,12 @@ test('formatTime форматирует минуты и секунды', () => {
   assert.strictEqual(U.formatTime(67), '1:07');
   assert.strictEqual(U.formatTime(59.2), '1:00');
 });
+
+test('formatNumber разделяет тысячи и не падает на мусоре', () => {
+  assert.strictEqual(U.formatNumber(0), '0');
+  assert.strictEqual(U.formatNumber(1234), '1 234');
+  assert.strictEqual(U.formatNumber(1234567), '1 234 567');
+  assert.strictEqual(U.formatNumber(-9876), '-9 876');
+  assert.strictEqual(U.formatNumber(Infinity), '0');
+  assert.strictEqual(U.formatNumber('nope'), '0');
+});

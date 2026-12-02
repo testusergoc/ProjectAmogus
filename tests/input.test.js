@@ -59,3 +59,12 @@ test('джойстик: отпускание возвращает нулевой
   assert.strictEqual(v.mx, 0);
   assert.strictEqual(v.my, 0);
 });
+
+test('consumePress забирает одно нажатие и не повторяет его', { skip: SKIP }, (t) => {
+  const { w, input } = boot(t);
+  w.dispatchEvent(new w.KeyboardEvent('keydown', { code: 'KeyE' }));
+  w.dispatchEvent(new w.KeyboardEvent('keyup', { code: 'KeyE' }));
+  assert.strictEqual(input.consumePress('KeyE'), true, 'нажатие было');
+  assert.strictEqual(input.consumePress('KeyE'), false, 'повторно не отдаётся');
+  assert.strictEqual(input.consumePresses().length, 0, 'очередь пуста');
+});

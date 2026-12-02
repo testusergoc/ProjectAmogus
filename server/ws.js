@@ -9,6 +9,8 @@ const { EventEmitter } = require('events');
 
 const GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 const MAX_MESSAGE = 256 * 1024;
+/** Много пустых continuation-фреймов не должны раздувать массив. */
+const MAX_FRAGMENTS = 64;
 
 class WsConnection extends EventEmitter {
   constructor(socket, req) {
@@ -87,6 +89,7 @@ class WsConnection extends EventEmitter {
     switch (f.opcode) {
       case 0x0: // continuation
         if (!this.fragments.length) { this.close(1002); return; }
+        if (this.fragments.length >= MAX_FRAGMENTS) { this.close(1009); return; }
         this.fragmentBytes += f.payload.length;
         if (this.fragmentBytes > MAX_MESSAGE) { this.close(1009); return; }
         this.fragments.push(f.payload);
@@ -193,4 +196,4 @@ function attach(httpServer, onConnection) {
   });
 }
 
-module.exports = { attach, WsConnection, MAX_MESSAGE };
+module.exports = { attach, WsConnection, MAX_MESSAGE, MAX_FRAGMENTS };
