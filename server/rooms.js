@@ -585,7 +585,8 @@ function handleAction(client, msg) {
     case 'taskComplete': {
       const t = (p.tasks || []).find((x) => x.uid === act.uid);
       if (!t || t.done) break;
-      if (Math.hypot(t.x - p.body.x, t.y - p.body.y) > 60) { send(client, { type: 'taskRejected', uid: act.uid }); break; }
+      const range = VP.data.BALANCE.taskDistance;
+      if (Math.hypot(t.x - p.body.x, t.y - p.body.y) > range) { send(client, { type: 'taskRejected', uid: act.uid }); break; }
       M.action(match, client.id, { type: 'taskComplete', uid: act.uid });
       send(client, { type: 'taskAccepted', uid: act.uid, tasksDone: M.countTasksDone(match), tasksTotal: M.countTasksTotal(match) });
       break;

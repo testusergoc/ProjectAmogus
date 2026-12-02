@@ -54,6 +54,7 @@
     killCooldownAfterMeeting: 18,
     sabotageCooldown: 26,
     reportDistance: 62,
+    taskDistance: 60,
     taskCount: 6,
     meetingTime: 34,
     discussTime: 4,
