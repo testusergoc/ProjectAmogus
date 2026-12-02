@@ -208,10 +208,16 @@
       buttons, seq, input: [],
       state: 'watch',  // watch | input
       flashIndex: -1, flashTimer: 0, playIndex: 0, playDelay: 0.7,
+      // Сколько ещё гореть кнопке, нажатой игроком (input-фаза).
+      flashHold: 0,
       errorFlash: 0,
       update(dt) {
         this.t += dt;
         if (this.errorFlash > 0) this.errorFlash -= dt;
+        if (this.state === 'input' && this.flashHold > 0) {
+          this.flashHold -= dt;
+          if (this.flashHold <= 0) this.flashIndex = -1;
+        }
         if (this.state === 'watch') {
           this.playDelay -= dt;
           if (this.playDelay <= 0) {
@@ -234,6 +240,7 @@
       press(i) {
         if (this.state !== 'input' || this.solved) return false;
         this.flashIndex = i;
+        this.flashHold = 0.18;
         if (this.seq[this.input.length] === i) {
           this.input.push(i);
           if (this.input.length === this.seq.length) { this.solved = true; this.state = 'done'; }
@@ -242,6 +249,7 @@
         // Ошибка — начинаем заново.
         this.input = [];
         this.errorFlash = 0.6;
+        this.flashHold = 0;
         this.state = 'watch';
         this.playIndex = 0;
         this.playDelay = 0.8;
