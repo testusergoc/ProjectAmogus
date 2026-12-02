@@ -349,4 +349,16 @@ test('онлайн: переподключение возвращает в ид�
   assert.strictEqual(resumed.youId, oldId, 'тот же id игрока');
   assert.strictEqual(resumed.code, lobby.code);
   assert.ok(resumed.match && resumed.match.players.some((p) => p.id === oldId), 'полный снапшот матча');
+
+  // Повторный обрыв: close старого сокета не должен удалить новую сессию.
+  close(again);
+  await new Promise((r) => setTimeout(r, 150));
+  const third = await connect(PORT2);
+  t.after(() => close(third));
+  send(third, { type: 'hello', name: 'Хост' });
+  await waitFor(third, 'profile');
+  send(third, { type: 'resume', token: session.token });
+  const resumedAgain = await waitFor(third, 'gameStart');
+  assert.strictEqual(resumedAgain.resumed, true, 'сессия жива после второго обрыва');
+  assert.strictEqual(resumedAgain.youId, oldId);
 });

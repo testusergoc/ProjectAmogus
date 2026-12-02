@@ -119,6 +119,10 @@ function makeClient(conn, hello) {
   return client;
 }
 
+function dropSession(client) {
+  if (client && sessions.get(client.token) === client) sessions.delete(client.token);
+}
+
 function sendSession(client) {
   if (!client.room) return;
   send(client, {
@@ -221,7 +225,7 @@ function leaveRoom(client) {
   const room = client.room;
   if (!room) return;
   if (client.resumeTimer) { clearTimeout(client.resumeTimer); client.resumeTimer = null; }
-  sessions.delete(client.token);
+  dropSession(client);
   room.clients = room.clients.filter((c) => c !== client);
   client.room = null;
   client.disconnected = false;
@@ -263,7 +267,7 @@ function disconnectClient(client) {
   client.resumeTimer = setTimeout(() => {
     client.resumeTimer = null;
     if (client.room) leaveRoom(client);
-    sessions.delete(client.token);
+    else dropSession(client);
   }, RESUME_GRACE_MS);
   broadcast(room, { type: 'toast', text: client.name + ' переподключается' });
 }
@@ -656,7 +660,7 @@ function onConnection(conn) {
 
   conn.on('close', () => {
     if (client.room) disconnectClient(client);
-    else sessions.delete(client.token);
+    else dropSession(client);
     clients.delete(conn);
   });
 }
