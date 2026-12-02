@@ -79,6 +79,7 @@ class WsConnection extends EventEmitter {
   _handleFrame(f) {
     switch (f.opcode) {
       case 0x0: // continuation
+        if (this.fragments.length > 64) { this.close(1009); return; }
         this.fragments.push(f.payload);
         if (f.fin) this._dispatchMessage(Buffer.concat(this.fragments), this.fragmentOpcode);
         break;
