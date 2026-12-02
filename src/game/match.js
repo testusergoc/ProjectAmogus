@@ -39,7 +39,8 @@
       faceX: 0, faceY: 1,
       walkPhase: 0,
       moving: false,
-      corpseX: 0, corpseY: 0,
+      // null, а не 0: (0,0) — валидная точка вне пола, и бот бежал к ней.
+      corpseX: null, corpseY: null,
       roomId: null,
     };
   }
@@ -85,13 +86,21 @@
     return p;
   }
 
+  /**
+   * Точка задания для игрока. Если точка стоит в мебели (данные карты можно
+   * поправить, но страховка нужна), сдвигаем её к ближайшему свободному месту —
+   * иначе бот упирается в преграду и никогда не «доходит» до задания.
+   */
   function makeTask(point, index) {
+    const spot = ship.isFree(point.x, point.y, B.playerRadius + 1)
+      ? { x: point.x, y: point.y }
+      : ship.nearestFree(point.x, point.y, B.playerRadius + 1);
     return {
       uid: point.id + '-' + index,
       point: point.id,
       room: point.room,
-      x: point.x,
-      y: point.y,
+      x: spot.x,
+      y: spot.y,
       type: point.type,
       name: point.name,
       done: false,
@@ -104,6 +113,8 @@
    * ========================================================= */
   function createMatch(opts) {
     opts = opts || {};
+    // Двери живут в состоянии матча (match.sabotage.doors): два матча на
+    // сервере не мешают друг другу.
     const seed = opts.seed == null ? (Math.random() * 4294967295) >>> 0 : opts.seed;
     const match = {
       seed,
@@ -461,7 +472,23 @@
     best.killedBy = killer.id;
     best.reported = false;
     match.corpseCount++;
-    killer.killReadyAt = match.time + B.killCooldown;
+    // Свидетели: живые, кто видел убийство в радиусе обзора по линии взгляда.
+    // Раньше экипаж вообще не запоминал убийцу — город голосовал случайно и
+    // не изгонял саботажника ни разу за 12 замерных матчей.
+    for (const w of match.players) {
+      if (!w.alive || w === killer || w.isImpostor) continue;
+      const dist = Math.hypot(w.body.x - killer.body.x, w.body.y - killer.body.y);
+      if (dist > B.impostorVision) continue;
+      if (!ship.hasLineOfSight(w.body.x, w.body.y, killer.body.x, killer.body.y, { step: 18 })) continue;
+      w.ai.witness = { killerId: killer.id, at: match.time, victimId: best.id };
+      w.ai.suspectId = killer.id;
+      w.ai.suspectAt = match.time;
+      pushEvent(match, { type: 'witness', playerId: w.id });
+    }
+    // С двумя саботажниками кулдаун дольше: иначе пара успевает вырезать
+    // почти весь экипаж до первого собрания (замеры: 90% побед импостеров).
+    const kcd = B.killCooldown * (aliveImpostors(match) > 1 ? B.killCooldownTwoImpsMul : 1);
+    killer.killReadyAt = match.time + kcd;
     killer.stats.kills++;
     pushEvent(match, { type: 'kill', killerId: killer.id, victimId: best.id, x: best.corpseX, y: best.corpseY });
     // Победа по «зачистке» проверяется в tickPlay.
@@ -472,7 +499,7 @@
     let best = null, bestD = Infinity;
     for (const q of match.players) {
       // Вышедший из игры — не труп: иначе по нему можно созвать собрание.
-      if (q.alive || q.reported || q.disconnected) continue;
+      if (q.alive || q.reported || q.disconnected || q.corpseX == null) continue;
       const d = Math.hypot(q.corpseX - p.body.x, q.corpseY - p.body.y);
       if (d < B.reportDistance && d < bestD) { best = q; bestD = d; }
     }
@@ -737,7 +764,13 @@
             const d = Math.hypot(q.body.x - victim.corpseX, q.body.y - victim.corpseY);
             if (d < nearD) { nearD = d; near = q; }
           }
-          if (near && p.bot && !p.isImpostor) p.ai.suspectId = near.id;
+          // Подозрение — только если сосед был реально близко к телу:
+          // раньше «ближайший» находился и за стеной в 129 px, и город
+          // изгонял случайного мирного.
+          if (near && nearD < 70 && p.bot && !p.isImpostor) {
+            p.ai.suspectId = near.id;
+            p.ai.suspectAt = match.time;
+          }
         }
       }
     }
@@ -968,9 +1001,11 @@
    * ========================================================= */
   const CHAT_LINES = {
     accuse: ['{b} был рядом с телом, я видел.', 'Меня бесит, что {b} молчит.', '{b}, где ты был?', 'Голосую за {b}, слишком тихо себя ведёт.'],
+    agree: ['Согласен с обвинением против {b}.', 'Тоже голосую за {b}.', '{b} — мой голос.'],
     defend: ['Я выполнял задания, проверьте прогресс.', 'Я вообще не заходил туда.', 'Меня подставляют, серьёзно.'],
     skip: ['Недостаточно данных, пропускаю.', 'Давайте пропустим и просто поиграем.', 'Никого не заметил.'],
-    witness: ['Видел, как {b} выходил из вентиляции!', '{b} и {c} вместе пошли в сторону {room}.'],
+    witness: ['Видел, как {b} выходил из вентиляции!', '{b} и {c} вместе пошли в сторону {room}.', 'Я своими глазами видел {b} на месте убийства.'],
+    saw: ['Я видел убийство: это был {b}.', '{b} стоял прямо над телом.'],
     panic: ['Реактор! Кто-нибудь, бегите туда!', 'Свет вырубило, сидите на месте.'],
   };
 
@@ -1023,32 +1058,60 @@
   function botVotes(match) {
     const m = match.meeting;
     const alive = match.players.filter((p) => p.alive);
+    const say = (bot, line, vars) => {
+      if (m.chat.length >= MEETING_CHAT_LIMIT) return;
+      m.chat.push({ fromId: bot.id, text: fill(match.rng.pick(CHAT_LINES[line]), vars || {}) });
+    };
+    const victim = m.victimId ? getPlayer(match, m.victimId) : null;
+    const votes = {};      // botId -> targetId|null
+    const evidence = {};   // targetId -> вес обвинения от экипажа
+
+    // ПРОХОД 1: у кого есть настоящее свидетельство — говорит первым,
+    // остальной город опирается уже на эти обвинения.
     for (const bot of alive) {
-      if (!bot.bot) continue;
-      let target = null;
-      // Саботажник голосует против мирного, но иногда «пропускает» для алиби.
-      if (bot.isImpostor) {
-        const crew = alive.filter((q) => !q.isImpostor && q !== bot);
-        if (crew.length && match.rng.chance(0.72)) target = match.rng.pick(crew);
-      } else {
-        // Мирный голосует по подозрению; если подозрения нет — по близости
-        // к телу, иначе иногда случайно, чтобы не выглядеть роботом.
-        if (bot.ai.suspectId) {
-          target = getPlayer(match, bot.ai.suspectId);
-          if (target && !target.alive) target = null;
-        }
-        if (!target && match.meeting.victimId) {
-          const victim = getPlayer(match, match.meeting.victimId);
-          const near = alive.filter((q) => q !== bot && q.alive && !q.isImpostor && victim
-            && Math.hypot(q.body.x - victim.body.x, q.body.y - victim.body.y) < 90);
-          if (near.length && match.rng.chance(0.6)) target = match.rng.pick(near);
-        }
-        if (!target && match.rng.chance(0.15)) {
-          const crew = alive.filter((q) => !q.isImpostor && q !== bot);
-          if (crew.length) target = match.rng.pick(crew);
-        }
+      if (!bot.bot || bot.isImpostor) continue;
+      const seen = bot.ai.witness && match.time - bot.ai.witness.at < 150
+        && getPlayer(match, bot.ai.witness.killerId);
+      if (seen && seen.alive && seen !== bot && (!victim || bot.ai.witness.victimId === victim.id)
+          && match.rng.chance(0.92)) {
+        votes[bot.id] = seen.id;
+        evidence[seen.id] = (evidence[seen.id] || 0) + 3;
+        say(bot, 'saw', { b: seen.name });
+        continue;
       }
-      castVote(match, bot.id, target ? target.id : null);
+      const sus = bot.ai.suspectId && match.time - (bot.ai.suspectAt || 0) < 120
+        && getPlayer(match, bot.ai.suspectId);
+      if (sus && sus.alive && sus !== bot && match.rng.chance(0.6)) {
+        votes[bot.id] = sus.id;
+        evidence[sus.id] = (evidence[sus.id] || 0) + 1;
+        say(bot, 'accuse', { b: sus.name });
+      }
+    }
+
+    // ПРОХОД 2: остальные — поддерживают сильнейшее обвинение или пропускают.
+    const accused = Object.keys(evidence).sort((a, b) => evidence[b] - evidence[a]);
+    for (const bot of alive) {
+      if (!bot.bot || Object.prototype.hasOwnProperty.call(votes, bot.id)) continue;
+      if (bot.isImpostor) {
+        // Саботажник валит мирного, но не себя и не слишком явно.
+        const crew = alive.filter((q) => !q.isImpostor && q !== bot);
+        if (crew.length && match.rng.chance(0.72)) {
+          votes[bot.id] = match.rng.pick(crew).id;
+        } else votes[bot.id] = null;
+        continue;
+      }
+      const top = accused.find((id) => id !== bot.id);
+      if (top && match.rng.chance(0.75)) {
+        votes[bot.id] = top;
+        say(bot, 'agree', { b: getPlayer(match, top).name });
+      } else votes[bot.id] = null;
+    }
+
+    for (const botId in votes) castVote(match, botId, votes[botId]);
+    if (!alive.some((p) => p.bot && !p.isImpostor && votes[p.id])) {
+      // Никто из экипажа не выдвинул версию — кто-то должен хотя бы высказаться.
+      const quiet = alive.find((p) => p.bot && !p.isImpostor);
+      if (quiet) say(quiet, 'skip', {});
     }
   }
 
@@ -1078,7 +1141,7 @@
       if (!ai.reportTargetId && match.time > (ai.corpseScanAt || 0)) {
         ai.corpseScanAt = match.time + 0.45;
         for (const q of match.players) {
-          if (q.alive || q.reported) continue;
+          if (q.alive || q.reported || q.corpseX == null) continue;
           // Саботажник, решивший не сдавать труп, больше к нему не возвращается.
           if (p.isImpostor && (ai.ignoredCorpses || []).indexOf(q.id) !== -1) continue;
           const d = Math.hypot(q.corpseX - body.x, q.corpseY - body.y);
@@ -1193,6 +1256,9 @@
       ai.path = VP.nav.findPath(body.x, body.y, target.x, target.y, 6000) || [];
       ai.pathIndex = 0;
       ai.repathAt = match.time + 1.1 + match.rng() * 0.4;
+      // Пути нет вообще — цель недостижима (заперта дверью, вне пола).
+      // Считаем попытку, чтобы вызывающий код мог сменить цель.
+      ai.noPath = ai.path.length === 0;
     }
     let next = ai.path && ai.path[ai.pathIndex];
     while (next && Math.hypot(next.x - body.x, next.y - body.y) < 10) {
@@ -1202,7 +1268,15 @@
     if (!next) {
       // Прямой ход, если линии хватает.
       if (VP.nav.lineWalkable(body.x, body.y, target.x, target.y)) next = target;
-      else { ai.repathAt = 0; return false; }
+      else {
+        // Путь исчерпан, а по прямой не пройти: без сброса pathIndex бот
+        // на каждом тике «проскакивал» последнюю точку и дрожал на месте
+        // (классический deadlock у стены).
+        ai.path = null;
+        ai.pathIndex = 0;
+        ai.repathAt = 0;
+        return false;
+      }
     }
     const dx = next.x - body.x, dy = next.y - body.y;
     const len = Math.hypot(dx, dy) || 1;
@@ -1226,9 +1300,11 @@
   /** Курсор-блуждание для импостера без цели. */
   function botIdleWalk(match, p, dt) {
     const ai = p.ai;
-    if (!ai.wanderTarget || Math.hypot(ai.wanderTarget.x - p.body.x, ai.wanderTarget.y - p.body.y) < 20) {
+    if (!ai.wanderTarget || ai.noPath
+      || Math.hypot(ai.wanderTarget.x - p.body.x, ai.wanderTarget.y - p.body.y) < 20) {
       const room = match.rng.pick(ship.rooms);
       ai.wanderTarget = ship.randomPointInRoom(room, match.rng, B.playerRadius);
+      ai.noPath = false;
     }
     moveAlong(match, p, ai.wanderTarget, 0.6);
   }
@@ -1250,6 +1326,19 @@
       task = ai.task = best;
       ai.taskDoneAt = 0;
       ai.repathAt = 0;
+      ai.taskSince = match.time;
+    }
+    // Страховка от «вечного» задания: если бот не дошёл за taskRetryTime
+    // (точка за запертой дверью, путь не строится), он помечает задание
+    // пропущенным и берёт следующее, а не осциллирует до конца матча.
+    if (!ai.taskDoneAt && match.time - (ai.taskSince || match.time) > B.taskRetryTime) {
+      ai.skippedTasks = (ai.skippedTasks || []).concat([task.uid]).slice(-16);
+      ai.task = null;
+      ai.taskSince = match.time;
+      ai.repathAt = 0;
+      ai.path = null;
+      // Нет пути к заданию — тоже повод сменить цель.
+      return botCrewTask(match, p, dt);
     }
     const point = { x: task.x, y: task.y };
     const near = Math.hypot(point.x - p.body.x, point.y - p.body.y) < 34;
@@ -1272,6 +1361,7 @@
       for (const q of match.players) {
         if (q.alive && q.isImpostor && Math.hypot(q.body.x - p.body.x, q.body.y - p.body.y) < 150) {
           ai.suspectId = q.id;
+          ai.suspectAt = match.time;
         }
       }
     }

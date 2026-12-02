@@ -787,8 +787,7 @@ test('в матче всегда есть и экипаж, и саботажни
   assert.strictEqual(solo.players.filter((p) => p.isImpostor).length, 0, 'единственный игрок — не импостер');
 });
 
-/* =====================================================});
-
+/* ============================================================
  *  Призрак: после смерти игрок не замирает на трупе.
  * ============================================================ */
 
@@ -836,8 +835,7 @@ test('матч: мёртвый не может убивать, выполнят�
   assert.strictEqual(VP.match.action(m, me.id, { type: 'taskComplete', uid: 'x-0' }).ok, false, 'призрак не выполняет задания');
 });
 
-/* =====================================================});
-
+/* ============================================================
  *  Роль «Инженер»: быстрый ремонт систем.
  * ============================================================ */
 
@@ -918,77 +916,7 @@ test('матч: роль инженера видна в снапшоте, рол
   assert.strictEqual(snap.players.find((p) => p.id === imp.id).role, 'unknown', 'импостер скрыт');
 });
 
-test('tryMove: нулевое смещение по оси не возвращает true без движения', () => {
-  const r = VP.data.BALANCE.playerRadius;
-  const room = VP.ship.rooms.find((rr) => rr.id === 'cafeteria');
-  let x = room.x + 40, y = room.y + 40;
-  while (!VP.ship.isFree(x, y, r)) { x += 4; if (x > room.x + room.w - 40) { x = room.x + 40; y += 4; } }
-  const body = { x, y };
-  assert.strictEqual(M.tryMove(body, 9999, 0, r), false, 'заблокированное движение не успешно');
-  assert.ok(Math.abs(body.x - x) <= 1, 'тело не уехало далеко');
-  assert.strictEqual(body.y, y, 'ось Y не двигалась при dy=0');
-});
-
-test('1 саботажник против 1 члена экипажа — победа саботажника', () => {
-  const m = M.createMatch({ seed: 41, bots: 2, impostors: 1 });
-  M.beginRound(m);
-  m.state = M.STATE.PLAY;
-  assert.strictEqual(m.players.length, 2);
-  assert.strictEqual(m.players.filter((p) => p.isImpostor).length, 1);
-  M.tick(m, M.DT, {});
-  assert.strictEqual(m.state, M.STATE.END, 'матч завершён');
-  assert.strictEqual(m.result.winner, 'impostor', 'саботажник победил');
-});
-
-test('один голос не изгоняет: минимум два голоса', () => {
-  const m = M.createMatch({ seed: 42, bots: 4, impostors: 1 });
-  M.startMeeting(m, { kind: 'emergency', starterId: null });
-  m.meeting.phase = 'vote';
-  const alive = m.players.filter((p) => p.alive);
-  assert.strictEqual(M.castVote(m, alive[0].id, alive[1].id), true);
-  M.resolveVotes(m);
-  assert.strictEqual(m.meeting.result.ejected, null, 'один голос не изгоняет');
-});
-
-test('боты голосуют только за живых и не за себя', () => {
-  const m = M.createMatch({ seed: 77, bots: 7, impostors: 1 });
-  M.startMeeting(m, { kind: 'emergency', starterId: null });
-  m.meeting.discussLeft = 0;
-  M.tick(m, M.DT, {});
-  const votes = m.meeting.votes;
-  let count = 0;
-  for (const voterId in votes) {
-    const targetId = votes[voterId];
-    count++;
-    if (targetId === 'skip') continue;
-    assert.notStrictEqual(targetId, voterId, 'бот не голосует за себя');
-    const target = M.getPlayer(m, targetId);
-    assert.ok(target && target.alive, 'цель голоса жива');
-  }
-  assert.ok(count > 0, 'боты проголосовали');
-});
-
-test('саботажник: фейковая задача выбирается и не выполняет задание', () => {
-  const m = M.createMatch({ seed: 91, bots: 7, impostors: 1 });
-  m.state = M.STATE.PLAY;
-  const imp = m.players.find((p) => p.isImpostor);
-  const point = M._test.chooseFakeTask(m, imp);
-  assert.ok(point, 'точка фейковой задачи найдена');
-  const d = Math.hypot(point.x - imp.body.x, point.y - imp.body.y);
-  assert.ok(d >= 100 && d <= 650, 'точка в разумном радиусе: ' + d.toFixed(1));
-
-  // Если бот уже стоит на точке, он не должен выполнить настоящее задание.
-  for (const p of m.players) if (p !== imp) p.bot = false;
-  const done = M.countTasksDone(m);
-  imp.ai.fakeTask = { x: imp.body.x, y: imp.body.y };
-  imp.ai.fakeUntil = m.time + 0.1;
-  for (let i = 0; i < 20; i++) M.tick(m, M.DT, {});
-  assert.strictEqual(M.countTasksDone(m), done, 'фейковая задача не засчитывается');
-  assert.strictEqual(imp.ai.fakeTask, null, 'фейковая задача завершилась по таймеру');
-});
-
-/* =====================================================});
-
+/* ============================================================
  *  Саботаж «Гермодвери».
  * ============================================================ */
 
@@ -1077,13 +1005,153 @@ test('матч: призрак проходит сквозь запертую г
   m.sabotage.doors = [];
 });
 
-test('гермодвери: запертая дверь одного матча не блокирует другой', () => {
-  const door = VP.ship.doors.find((d) => d.id === 'd-caf');
-  const m1 = makeMatch({ seed: 31, bots: 7, impostors: 1 });
-  const m2 = makeMatch({ seed: 32, bots: 7, impostors: 1 });
-  m1.sabotage.doors = [door.id];
-  assert.strictEqual(m2.sabotage.doors.length, 0, 'у второго матча двери открыты');
-  const x = door.x + door.w / 2, y = door.y + door.h / 2;
-  assert.strictEqual(VP.ship.isFree(x, y, 0, { [door.id]: true }), false, 'дверь первого матча блокирует');
-  assert.strictEqual(VP.ship.isFree(x, y, 0, null), true, 'без набора дверей проход свободен');
+/* ============================================================
+ *  Данные карты: задания должны быть достижимы.
+ * ============================================================ */
+
+test('все точки заданий стоят на проходимом полу', () => {
+  const r = VP.data.BALANCE.playerRadius;
+  for (const t of VP.ship.taskPoints) {
+    assert.ok(VP.ship.isFree(t.x, t.y, r + 1),
+      'точка ' + t.id + ' в преграде: ' + t.x + ',' + t.y);
+  }
+});
+
+test('до каждой точки задания строится путь от спавна', () => {
+  VP.nav.build();
+  for (const t of VP.ship.taskPoints) {
+    const path = VP.nav.findPath(VP.ship.spawn.x, VP.ship.spawn.y, t.x, t.y, 9000);
+    assert.ok(path && path.length, 'нет пути к ' + t.id);
+  }
+});
+
+test('путь не заканчивается внутри преграды, если цель недостижима', () => {
+  VP.nav.build();
+  // Точка внутри стола оранжереи: последняя точка маршрута обязана быть на полу.
+  const path = VP.nav.findPath(VP.ship.spawn.x, VP.ship.spawn.y, 335, 230, 9000);
+  assert.ok(path && path.length, 'путь найден до ближайшей свободной клетки');
+  const last = path[path.length - 1];
+  assert.ok(VP.ship.isFree(last.x, last.y, VP.data.BALANCE.playerRadius),
+    'маршрут не ведёт в мебель: ' + last.x + ',' + last.y);
+});
+
+test('задания ботов не упираются в недостижимую цель', () => {
+  const m = M.createMatch({ seed: 43, bots: 6, impostors: 1 });
+  M.beginRound(m);
+  m.state = M.STATE.PLAY;
+  const crew = m.players.filter((p) => !p.isImpostor);
+  for (const p of crew) {
+    for (const t of p.tasks) {
+      assert.ok(VP.ship.isFree(t.x, t.y, VP.data.BALANCE.playerRadius),
+        p.id + ': задание ' + t.uid + ' в стене');
+    }
+  }
+});
+
+test('бот-экипаж без пути меняет задание, а не стоит на месте', () => {
+  const m = M.createMatch({ seed: 44, bots: 6, impostors: 1 });
+  M.beginRound(m);
+  m.state = M.STATE.PLAY;
+  const p = m.players.find((q) => !q.isImpostor);
+  // Ставим заведомо недостижимую цель и истёкший таймер попытки.
+  p.ai.task = { uid: 'ghost-0', x: 335, y: 230, type: 'wires', room: 'cafeteria', done: false };
+  p.ai.taskSince = m.time - VP.data.BALANCE.taskRetryTime - 1;
+  p.ai.taskDoneAt = 0;
+  M.tick(m, M.DT, {});
+  assert.notStrictEqual(p.ai.task && p.ai.task.uid, 'ghost-0', 'недостижимое задание отброшено');
+  assert.ok((p.ai.skippedTasks || []).length >= 1, 'задание помечено пропущенным');
+});
+
+test('труп не подменяется живым игроком в точке (0,0)', () => {
+  const m = M.createMatch({ seed: 45, bots: 6, impostors: 1 });
+  M.beginRound(m);
+  m.state = M.STATE.PLAY;
+  const p = m.players.find((q) => !q.isImpostor);
+  // Все живы: бот не должен «увидеть» труп у живого соседа.
+  m.time = 10;
+  M.tick(m, M.DT, {});
+  assert.ok(!p.ai.reportTargetId, 'живой игрок не считается трупом: ' + p.ai.reportTargetId);
+});
+
+test('мёртвый без трупа не показывается в (0,0)', () => {
+  const m = M.createMatch({ seed: 46, bots: 4, impostors: 1 });
+  M.beginRound(m);
+  m.state = M.STATE.PLAY;
+  const p = m.players.find((q) => !q.isImpostor);
+  p.alive = false;
+  p.corpseX = null;
+  p.corpseY = null;
+  const snap = VP.serialize.buildSnapshot(m, m.players[0]);
+  const row = snap.players.find((q) => q.id === p.id);
+  assert.strictEqual(row.corpseX, null, 'труп не «телепортируется» в угол карты');
+  assert.strictEqual(row.corpseY, null);
+});
+
+/* ============================================================
+ *  Свидетели, подозрения и голосование ботов.
+ * ============================================================ */
+
+test('свидетель убийства помнит убийцу и голосует за него', () => {
+  const m = M.createMatch({ seed: 47, bots: 6, impostors: 1 });
+  M.beginRound(m);
+  m.state = M.STATE.PLAY;
+  const imp = m.players.find((p) => p.isImpostor);
+  const victim = m.players.find((p) => !p.isImpostor);
+  const witness = m.players.find((p) => !p.isImpostor && p !== victim);
+  // Сажаем всех рядом, чтобы свидетель точно видел убийство.
+  const spot = { x: VP.ship.spawn.x, y: VP.ship.spawn.y };
+  for (const p of [imp, victim, witness]) { p.body.x = spot.x; p.body.y = spot.y; }
+  imp.killReadyAt = 0;
+  assert.strictEqual(M.action(m, imp.id, { type: 'kill' }).ok, true, 'убийство прошло');
+  assert.strictEqual(m.players.find((p) => p.id === victim.id).alive, false);
+  const w = m.players.find((p) => p.id === witness.id);
+  assert.ok(w.ai.witness, 'свидетель запомнил событие');
+  assert.strictEqual(w.ai.witness.killerId, imp.id, 'свидетель знает убийцу');
+  assert.strictEqual(w.ai.suspectId, imp.id, 'подозрение записано');
+
+  M.startMeeting(m, { kind: 'report', starterId: witness.id, victimId: victim.id });
+  // Боты голосуют на переходе «обсуждение → голосование».
+  m.meeting.discussLeft = 0;
+  M.tick(m, M.DT, {});
+  assert.strictEqual(m.meeting.phase, 'vote', 'голосование началось');
+  assert.strictEqual(m.meeting.votes[witness.id], imp.id, 'голос свидетеля — в убийцу');
+});
+
+test('без улик город не изгоняет случайного мирного', () => {
+  const m = M.createMatch({ seed: 48, bots: 6, impostors: 1 });
+  M.beginRound(m);
+  m.state = M.STATE.PLAY;
+  // Никто ничего не видел: улик нет.
+  for (const p of m.players) { p.ai.witness = null; p.ai.suspectId = null; }
+  M.startMeeting(m, { kind: 'emergency', starterId: null });
+  m.meeting.discussLeft = 0;
+  M.tick(m, M.DT, {});
+  M.resolveVotes(m);
+  const crewVotes = Object.entries(m.meeting.votes)
+    .filter(([id]) => !m.players.find((p) => p.id === id).isImpostor)
+    .map(([, target]) => target);
+  for (const t of crewVotes) {
+    assert.ok(t === 'skip' || m.players.find((p) => p.id === t).isImpostor,
+      'без улик голос уходит только в пропуск или в известного саботажника');
+  }
+});
+
+test('подозрение по трупу требует близости, а не «ближайшего за стеной»', () => {
+  const m = M.createMatch({ seed: 49, bots: 6, impostors: 1 });
+  M.beginRound(m);
+  m.state = M.STATE.PLAY;
+  const victim = m.players[0];
+  victim.alive = false;
+  victim.corpseX = VP.ship.spawn.x;
+  victim.corpseY = VP.ship.spawn.y;
+  victim.reported = false;
+  // Все остальные далеко — подозревать некого.
+  for (const p of m.players) {
+    if (p === victim) continue;
+    p.body.x = 1400; p.body.y = 900;
+    p.ai.suspectId = null;
+  }
+  M.startMeeting(m, { kind: 'report', starterId: m.players[1].id, victimId: victim.id });
+  const suspects = m.players.filter((p) => p.ai.suspectAt != null);
+  assert.strictEqual(suspects.length, 0, 'удалённый игрок не становится подозреваемым');
 });

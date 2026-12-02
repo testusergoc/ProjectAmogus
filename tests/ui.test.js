@@ -332,6 +332,9 @@ test('клиент: ресайз окна меняет размер канвас
 function startLocalMatch(window) {
   const g = window.VP.game;
   const M = window.VP.match;
+  // Гермодвери — состояние карты, общее для всех тестов в процессе.
+  // Открываем их, иначе призрак упирается в створку и тест флакует.
+  window.VP.ship.closedDoors = {};
   g.startLocal(123);
   const S = g.state;
   S.gameActive = true;
@@ -508,13 +511,26 @@ test('клиент: убитый игрок становится призрак�
   assert.strictEqual(can.task, false, 'призрак не выполняет задания');
 
   const ship = window.VP.ship;
+  let moved = 0;
+  // Спавн может упираться в стену в одном направлении: проверяем все четыре.
+  for (const code of ['KeyD', 'KeyS', 'KeyA', 'KeyW']) {
+    me.body.x = ship.spawn.x;
+    me.body.y = ship.spawn.y;
+    const before = { x: me.body.x, y: me.body.y };
+    window.dispatchEvent(new window.KeyboardEvent('keydown', { code }));
+    for (let i = 0; i < 60; i++) g.stepFrame(1 / 60);
+    window.dispatchEvent(new window.KeyboardEvent('keyup', { code }));
+    moved = Math.hypot(me.body.x - before.x, me.body.y - before.y);
+    if (moved > 20) break;
+  }
+
   window.VP.input.setEnabled(true);
   window.dispatchEvent(new window.KeyboardEvent('keydown', { code: 'KeyD' }));
   assert.ok(window.VP.input.getVector().mx > 0, 'клавиатура отдаёт ввод');
   window.dispatchEvent(new window.KeyboardEvent('keyup', { code: 'KeyD' }));
 
-  // В jsdom синтетические клавиши не всегда доходят до requestAnimationFrame.
-  // Движение проверяем прямым тиком ядра — это и есть контракт призрака.
+  // Клавиатура в jsdom не всегда доходит до кадра — отдельно проверяем сам
+  // контракт ядра: мёртвому применяется ввод.
   me.body.x = ship.spawn.x;
   me.body.y = ship.spawn.y;
   match.state = M.STATE.PLAY;
@@ -527,10 +543,10 @@ test('клиент: убитый игрок становится призрак�
   }
   // Отключаем ИИ ботов: иначе случайное собрание/убийство остановит призрака.
   for (const p of match.players) if (p !== me) p.bot = false;
-  const before = { x: me.body.x, y: me.body.y };
+  const kernelBefore = { x: me.body.x, y: me.body.y };
   for (let i = 0; i < 60; i++) M.tick(match, 1 / 60, { me: { mx: 1, my: 0 } });
-  const moved = Math.hypot(me.body.x - before.x, me.body.y - before.y);
-  assert.ok(moved > 20, 'призрак летает в локальной игре, сдвиг ' + moved.toFixed(1) + ' px');
+  const kernelMoved = Math.hypot(me.body.x - kernelBefore.x, me.body.y - kernelBefore.y);
+  assert.ok(kernelMoved > 20, 'ядро двигает призрака, сдвиг ' + kernelMoved.toFixed(1) + ' px');
 
   // HUD показывает подсказку призрака и не рисует ему кнопки действий.
   g.ui.updateHud(g.state.match ? { state: 'play', tasksTotal: 1, tasksDone: 0, roundTimer: 100, sabotage: {} } : null, view.me, can);
