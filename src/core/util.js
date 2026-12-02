@@ -138,6 +138,19 @@
     return m + ':' + (s < 10 ? '0' : '') + s;
   }
 
+  /** Форматирование числа с разделителями тысяч. */
+  function formatNumber(n) {
+    n = Math.round(Number(n) || 0);
+    const sign = n < 0 ? '-' : '';
+    const abs = Math.abs(n).toString();
+    let out = '';
+    for (let i = 0; i < abs.length; i++) {
+      if (i > 0 && (abs.length - i) % 3 === 0) out += ' ';
+      out += abs[i];
+    }
+    return sign + out;
+  }
+
   /** Простой кольцевой буфер среднего значения (сглаживание). */
   function makeSmoother(size, initial) {
     const buf = new Float32Array(size).fill(initial || 0);
@@ -152,6 +165,6 @@
     TAU, clamp, lerp, invLerp, smoothstep, easeOutCubic, easeInCubic, easeInOutQuad,
     dist, dist2, angleDiff, angleLerp, makeRng, hashString, makeNoise2D,
     rectContains, rectsOverlap, ellipseContains, segmentIntersectsRect,
-    makeRoomCode, isValidRoomCode, formatTime, makeSmoother, CODE_ALPHABET,
+    makeRoomCode, isValidRoomCode, formatTime, formatNumber, makeSmoother, CODE_ALPHABET,
   };
 })(typeof window !== 'undefined' ? window : globalThis);
