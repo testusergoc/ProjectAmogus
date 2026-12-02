@@ -1143,19 +1143,27 @@
     const ring = overlay.querySelector('#reactorRing');
     const start = () => { if (!holding) { holding = true; send(true); ring.classList.add('active'); } };
     const stop = () => { if (holding) { holding = false; send(false); ring.classList.remove('active'); } };
+    // Кадр проверки живёт ровно столько, сколько панель на экране.
+    // Раньше requestAnimationFrame(check) продолжал крутиться после
+    // закрытия панели: кадр за кадром без выхода, до перезагрузки вкладки.
+    let raf = 0;
+    const closeOverlay = () => {
+      if (raf) { cancelAnimationFrame(raf); raf = 0; }
+      root.removeEventListener('pointerup', stop);
+      if (overlay.parentNode) overlay.remove();
+    };
     ring.addEventListener('pointerdown', (e) => { e.preventDefault(); start(); });
     root.addEventListener('pointerup', stop);
-    overlay.querySelector('#reactorClose').addEventListener('click', () => { stop(); overlay.remove(); });
+    overlay.querySelector('#reactorClose').addEventListener('click', () => { stop(); closeOverlay(); });
     // Авто-закрытие когда саботаж устранён
     const check = () => {
+      raf = 0;
+      if (!overlay.parentNode) return;
       const sab = S.mode === 'local' ? (S.match && S.match.sabotage.active) : (S.snap && S.snap.sabotage && S.snap.sabotage.active);
-      if (sab !== 'reactor') { stop(); overlay.remove(); return; }
-      if (S.match && S.match.state === M.STATE.PLAY) {
-        // если сам держим и второй держат — ядро закроет саботаж
-      }
-      requestAnimationFrame(check);
+      if (sab !== 'reactor') { stop(); closeOverlay(); return; }
+      raf = requestAnimationFrame(check);
     };
-    requestAnimationFrame(check);
+    raf = requestAnimationFrame(check);
   }
 
   /* =========================================================
@@ -1256,7 +1264,7 @@
   VP.game = {
     get state() { return S; },
     startLocal, localAction, handleHudAction, buildView, computeCanDo, openTaskByPoint,
-    showEnd, showEndFromSnap, renderer, ui,
+    showEnd, showEndFromSnap, renderer, ui, startReactorHold,
   };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);

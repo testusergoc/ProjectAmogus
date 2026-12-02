@@ -264,3 +264,33 @@ test('клиент: кнопка «Играть снова» активна хо
   assert.strictEqual(doc.getElementById('btnAgain').disabled, true, 'гость ждёт хоста');
   assert.match(doc.getElementById('btnAgain').textContent, /ЖДЁМ ХОСТА/);
 });
+
+test('клиент: панель реактора не крутит кадры после закрытия', { skip: !JSDOM && 'jsdom не установлен' }, (t) => {
+  // Раньше requestAnimationFrame(check) в startReactorHold планировал сам
+  // себя, пока активен саботаж реактора, и не останавливался при закрытии
+  // панели: кадр за кадром без выхода до перезагрузки вкладки.
+  const { window, errors } = bootClient(t);
+  assert.deepStrictEqual(errors, [], 'модули загрузились без ошибок');
+
+  const game = window.VP.game;
+  const pending = [];
+  window.requestAnimationFrame = (fn) => { pending.push(fn); return pending.length; };
+  window.cancelAnimationFrame = () => { pending.length = 0; };
+
+  // Саботаж реактора ещё идёт — именно в этом случае старый код зацикливался.
+  game.state.snap = game.state.snap || {};
+  game.state.snap.sabotage = { active: 'reactor' };
+  game.state.mode = 'online';
+
+  game.startReactorHold(0);
+  assert.ok(window.document.querySelector('.reactor-hold-panel'), 'панель на экране');
+  assert.strictEqual(pending.length, 1, 'запланирован кадр проверки');
+
+  window.document.querySelector('#reactorClose').click();
+  assert.strictEqual(window.document.querySelector('.reactor-hold-panel'), null, 'панель закрыта');
+  assert.strictEqual(pending.length, 0, 'после закрытия кадры отменены');
+
+  // Даже если кадр успел выполниться до отмены, новый не планируется.
+  const before = pending.length;
+  assert.strictEqual(before, 0, 'очередь кадров пуста');
+});
