@@ -251,6 +251,38 @@
     };
   }
 
+  /* ---------- Уборка вентиляции ---------- */
+  function createCleaning(rng) {
+    const spots = [];
+    for (let i = 0; i < 5; i++) {
+      let x, y, ok = false, tries = 0;
+      while (!ok && tries++ < 40) {
+        x = rng.range(0.15, 0.85); y = rng.range(0.2, 0.8);
+        ok = spots.every((s) => U.dist(x, y, s.x, s.y) > 0.18);
+      }
+      spots.push({ x, y, r: rng.range(0.04, 0.07), cleaned: false, born: i * 0.1 });
+    }
+    return {
+      type: 'cleaning',
+      title: 'Уборка вентиляции',
+      hint: 'Кликните на все пятна грязи в вентиляции',
+      solved: false, t: 0,
+      spots, cleaned: 0,
+      update(dt) { this.t += dt; },
+      click(px, py) {
+        for (const s of this.spots) {
+          if (!s.cleaned && U.dist(px, py, s.x, s.y) < s.r + 0.06) {
+            s.cleaned = true;
+            this.cleaned++;
+            if (this.cleaned >= this.spots.length) this.solved = true;
+            return true;
+          }
+        }
+        return false;
+      },
+    };
+  }
+
   /* ---------- Освещение: реле 1-2-3-4 ---------- */
   function createLights(rng) {
     const order = rng.shuffle([0, 1, 2, 3]);
@@ -289,6 +321,7 @@
     hold: createHold,
     asteroids: createAsteroids,
     simon: createSimon,
+    cleaning: createCleaning,
     lights: createLights,
   };
 
@@ -305,10 +338,11 @@
       case 'hold': return rng.range(3, 4.5);
       case 'asteroids': return rng.range(4, 6);
       case 'simon': return rng.range(5, 7.5);
+      case 'cleaning': return rng.range(2, 4);
       case 'lights': return rng.range(4, 6);
       default: return 5;
     }
   }
 
-  VP.minigames = { create, botSolveTime, createWires, createSwipe, createHold, createAsteroids, createSimon, createLights };
+  VP.minigames = { create, botSolveTime, createWires, createSwipe, createHold, createAsteroids, createSimon, createLights, createCleaning };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -268,8 +268,8 @@
   function tryMove(body, dx, dy, radius, closedDoors) {
     let nx = body.x + dx, ny = body.y + dy;
     if (ship.isFree(nx, ny, radius, closedDoors)) { body.x = nx; body.y = ny; return true; }
-    // Нулевая ось всегда «свободна»: без проверки dx/dy функция возвращала
-    // true, хотя тело не сдвинулось.
+    // Проверяем оси по отдельности, но только если смещение по ней ненулевое —
+    // иначе «нулевая» ось всегда свободна (тело уже там) и возвращает true без движения.
     if (dx !== 0 && ship.isFree(body.x + dx, body.y, radius, closedDoors)) { body.x += dx; return true; }
     if (dy !== 0 && ship.isFree(body.x, body.y + dy, radius, closedDoors)) { body.y += dy; return true; }
     // Микроскольжение вдоль стен, чтобы не залипать на углах.
@@ -715,6 +715,15 @@
       if (p.venting) exitVent(match, p);
     }
     if (match.sabotage.active === 'lights') clearSabotage(match);
+    // Очищаем подозрения ботов для честного голоса.
+    for (const p of match.players) {
+      p.ai.suspectId = null;
+      p.ai.sawVent = false;
+      p.ai.sawVentRoom = null;
+      p.ai.reportTargetId = null;
+      p.ai.reportAt = 0;
+    }
+    
     const votes = {};
     if (info.kind === 'report' && info.victimId) {
       const victim = getPlayer(match, info.victimId);
@@ -1234,7 +1243,8 @@
       // Ближайшая задача экономит путь и делает ботов полезнее.
       let best = remaining[0], bestD = Infinity;
       for (const t of remaining) {
-        const d = Math.hypot(t.x - p.body.x, t.y - p.body.y);
+        const dx = t.x - p.body.x, dy = t.y - p.body.y;
+        const d = dx * dx + dy * dy;
         if (d < bestD) { bestD = d; best = t; }
       }
       task = ai.task = best;
