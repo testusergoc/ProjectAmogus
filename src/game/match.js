@@ -185,6 +185,11 @@
     if (n >= 7 && match.settings.impostors === 1) impCount = 1;
     if (n >= 8) impCount = Math.max(1, Math.min(3, Math.round(n / 4)));
     if (match.settings.impostors) impCount = Math.min(match.settings.impostors, Math.max(1, n - 3));
+    // Инвариант: в матче всегда есть и экипаж, и саботажник. Без этой строки
+    // createMatch({ bots: 1, impostors: 1 }) выдавал роль единственному
+    // игроку, и матч начинался с победой импостера по 'wiped' в первом тике.
+    if (n >= 2) impCount = Math.max(1, Math.min(impCount, n - 1));
+    else impCount = 0;
     const pool = match.rng.shuffle(match.players.slice());
     const impostors = pool.slice(0, impCount);
     for (const p of match.players) {
