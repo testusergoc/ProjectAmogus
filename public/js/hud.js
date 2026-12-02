@@ -1070,8 +1070,15 @@
       $('btnSkip').disabled = phase !== 'vote';
       $('chatInput').disabled = false;
       if (phase === 'discuss') {
-        $('voteNote').textContent = 'Голосование начнётся через ' + U.formatTime(m.timeLeft || 0);
         $('voteNote').textContent = 'Голосование через ' + U.formatTime(m.timeLeft || 0);
+      }
+      // Свой голос приходит с сервера (myVote): после переподключения или
+      // обновления снапшота игрок снова видит, за кого он уже проголосовал.
+      if (phase === 'vote' && m.myVote) {
+        $('voteNote').textContent = 'Ваш голос: ' + (m.myVote === 'skip' ? 'ПРОПУСК' : (this.nameOf(m.myVote) || 'игрок'));
+        for (const x of $('voteGrid').children) {
+          x.classList.toggle('selected', x.dataset.pid === m.myVote || (m.myVote === 'skip' && x.dataset.pid === 'skip'));
+        }
       }
       if (phase === 'done' && m.result) {
         const r = m.result;
