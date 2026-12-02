@@ -131,3 +131,29 @@ test('filterEventsFor доставляет приватные события т�
   assert.deepStrictEqual(T.filterEventsFor(out, match, imp.id), []);
   assert.strictEqual(T.filterEventsFor(out, match, crew.id).length, 1);
 });
+
+test('мёртвые не могут писать в чат матча', () => {
+  const match = globalThis.VP.match.createMatch({ seed: 79, bots: 4, impostors: 1 });
+  const dead = match.players.find((p) => !p.isImpostor);
+  const alive = match.players.find((p) => p.id !== dead.id && p.alive);
+  dead.alive = false;
+  const deadClient = fakeClient(dead.id, dead.name);
+  const aliveClient = fakeClient(alive.id, alive.name);
+  const room = makeRoom([aliveClient, deadClient]);
+  room.state = 'playing';
+  room.match = match;
+  deadClient.room = room;
+  aliveClient.room = room;
+
+  T.handleMessage(deadClient, { type: 'chat', text: 'я вижу убийцу' });
+  assert.strictEqual(room.chat.length, 0, 'мёртвый не пишет в общий чат');
+  T.handleMessage(aliveClient, { type: 'chat', text: 'обсуждаем' });
+  assert.strictEqual(room.chat.length, 1, 'живой пишет в общий чат');
+
+  globalThis.VP.match.startMeeting(match, { kind: 'emergency', starterId: alive.id });
+  match.meeting.chat.length = 0;
+  T.handleMessage(deadClient, { type: 'chat', text: 'ghost' });
+  assert.strictEqual(match.meeting.chat.length, 0, 'мёртвый не пишет в чат собрания');
+  T.handleMessage(aliveClient, { type: 'chat', text: 'alive' });
+  assert.strictEqual(match.meeting.chat.length, 1, 'живой пишет в чат собрания');
+});

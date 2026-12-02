@@ -489,6 +489,9 @@ function handleMessage(client, msg) {
     case 'chat': {
       const room = client.room;
       if (!room) break;
+      const speaker = room.match ? M.getPlayer(room.match, client.id) : null;
+      // Мёртвые не должны подсказывать живым во время матча.
+      if (room.match && (!speaker || !speaker.alive)) break;
       const text = String(msg.text || '').trim().slice(0, 140);
       if (!text) break;
       room.chat.push({ fromId: client.id, name: client.name, text, at: Date.now() });
@@ -578,5 +581,5 @@ function stats() {
 
 module.exports = {
   onConnection, stats, rooms,
-  _test: { startRoom, handleEvent, filterEventsFor },
+  _test: { startRoom, handleMessage, handleEvent, filterEventsFor },
 };
