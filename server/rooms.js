@@ -527,7 +527,7 @@ function handleAction(client, msg) {
   if (!match) return;
   const p = M.getPlayer(match, client.id);
   if (!p) return;
-  const act = msg.action || {};
+  const act = (msg.action && typeof msg.action === 'object' && !Array.isArray(msg.action)) ? msg.action : {};
   switch (act.type) {
     case 'kill': case 'report': case 'ventEnter': case 'ventExit': case 'ventNext': case 'ventPrev':
     case 'vote': case 'emergency': {
