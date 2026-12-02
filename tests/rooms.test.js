@@ -731,3 +731,38 @@ test('хост ушёл — управление переходит живому
   T.leaveRoom(host);
   assert.strictEqual(room.hostId, 'a', 'хост — подключённый игрок');
 });
+
+test('аудит: мусорный ввод и действие попадают в статистику', () => {
+  const client = fakeClient('u-audit', 'Хост');
+  const room = makeRoom([client]);
+  client.room = room;
+  T.startRoom(room);
+  if (room.tickHandle) clearInterval(room.tickHandle);
+  const before = rooms.stats().audit.violations;
+
+  T.handleMessage(client, { type: 'action', action: null });
+  T.handleMessage(client, { type: 'input', mx: Infinity, my: 0, faceX: 0, faceY: 1 });
+  const after = rooms.stats().audit;
+  assert.ok(after.violations >= before + 2, 'оба нарушения учтены');
+  assert.ok(after.byKind.badAction >= 1, 'badAction посчитан');
+  assert.ok(after.byKind.badInput >= 1, 'badInput посчитан');
+});
+
+test('аудит: частые действия выше лимита приводят к кику', () => {
+  const client = fakeClient('u-kick', 'Хост');
+  const room = makeRoom([client]);
+  client.room = room;
+  T.startRoom(room);
+  if (room.tickHandle) clearInterval(room.tickHandle);
+  room.match.state = globalThis.VP.match.STATE.PLAY;
+  let closed = false;
+  client.conn.close = () => { closed = true; client.conn.closed = true; };
+  const before = rooms.stats().audit.kicked;
+
+  for (let i = 0; i < 45; i++) {
+    T.handleMessage(client, { type: 'action', action: { type: 'taskProgress', uid: 'none', progress: 0.5 } });
+  }
+  assert.strictEqual(client.kicked, true, 'клиент помечен кикнутым');
+  assert.strictEqual(closed, true, 'сокет закрыт');
+  assert.ok(rooms.stats().audit.kicked >= before + 1, 'кик попал в метрику');
+});
