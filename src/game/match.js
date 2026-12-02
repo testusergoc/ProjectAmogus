@@ -1134,9 +1134,16 @@
       if (!candidates.length) return;
       let best = null, bestScore = Infinity;
       for (const c of candidates) {
-        const d = Math.hypot(c.body.x - p.body.x, c.body.y - p.body.y);
+        const dx = c.body.x - p.body.x, dy = c.body.y - p.body.y;
+        const d = dx * dx + dy * dy;
         // приоритет — одиночки (нет союзников рядом)
-        const allies = match.players.filter((q) => q.alive && !q.isImpostor && q !== c && Math.hypot(q.body.x - c.body.x, q.body.y - c.body.y) < 170).length;
+        let allies = 0;
+        for (const q of match.players) {
+          if (q.alive && !q.isImpostor && q !== c) {
+            const ax = q.body.x - c.body.x, ay = q.body.y - c.body.y;
+            if (ax * ax + ay * ay < 170 * 170) allies++;
+          }
+        }
         const score = d * 0.6 + allies * 420 + (c.ai.mode === 'task' ? 0 : 200);
         if (score < bestScore) { bestScore = score; best = c; }
       }
