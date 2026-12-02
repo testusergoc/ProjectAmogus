@@ -528,7 +528,7 @@
 
   /** Удержание реакторной панели: p держит панель index. */
   function setReactorPad(match, p, index, holding) {
-    if (match.sabotage.active !== 'reactor' || !p.alive) return;
+    if (match.state !== STATE.PLAY || match.sabotage.active !== 'reactor' || !p.alive) return;
     const pad = ship.reactorPads[index];
     const near = Math.hypot(pad.x - p.body.x, pad.y - p.body.y) < 60;
     match.sabotage.pads[index] = !!(holding && near);
@@ -538,7 +538,7 @@
   }
 
   function enterO2(match, p, pointId) {
-    if (!p || !p.alive || match.sabotage.active !== 'o2') return false;
+    if (!p || !p.alive || match.state !== STATE.PLAY || match.sabotage.active !== 'o2') return false;
     const pt = ship.sabotagePoints.o2.find((q) => q.id === pointId);
     if (!pt) return false;
     if (Math.hypot(pt.x - p.body.x, pt.y - p.body.y) > 64) return false;
@@ -548,7 +548,10 @@
   }
 
   function solveO2(match, p, pointId, codeState) {
-    if (!p || !p.alive || match.sabotage.active !== 'o2') return false;
+    if (!p || !p.alive || match.state !== STATE.PLAY || match.sabotage.active !== 'o2') return false;
+    const pt = ship.sabotagePoints.o2.find((q) => q.id === pointId);
+    if (!pt) return false;
+    if (Math.hypot(pt.x - p.body.x, pt.y - p.body.y) > 64) return false;
     if (String(codeState) !== String(match.o2Codes[pointId])) return false;
     match.sabotage.fixed[pointId] = true;
     pushEvent(match, { type: 'o2Fixed', playerId: p.id, pointId });
@@ -557,7 +560,9 @@
   }
 
   function fixLights(match, p) {
-    if (!p || !p.alive || match.sabotage.active !== 'lights') return false;
+    if (!p || !p.alive || match.state !== STATE.PLAY || match.sabotage.active !== 'lights') return false;
+    const pt = ship.sabotagePoints.lights;
+    if (Math.hypot(pt.x - p.body.x, pt.y - p.body.y) > 70) return false;
     match.sabotage.fixed.lights = true;
     pushEvent(match, { type: 'lightsFixed', playerId: p.id });
     clearSabotage(match);

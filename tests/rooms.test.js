@@ -260,23 +260,26 @@ test('taskComplete: отказ ядра не превращается в taskAcc
   if (room.tickHandle) clearInterval(room.tickHandle);
 
   const match = room.match;
-  const p = globalThis.VP.match.getPlayer(match, client.id);
-  const t = p.tasks[0];
-  p.body.x = t.x;
-  p.body.y = t.y;
+  // Хост мог случайно получить роль саботажника — берём любого члена экипажа.
+  const crew = match.players.find((x) => !x.isImpostor && x.tasks.length);
+  const actor = fakeClient(crew.id, crew.name);
+  actor.room = room;
+  const t = crew.tasks[0];
+  crew.body.x = t.x;
+  crew.body.y = t.y;
 
   match.state = globalThis.VP.match.STATE.MEETING;
-  client.msgs.length = 0;
-  T.handleMessage(client, { type: 'action', action: { type: 'taskComplete', uid: t.uid } });
+  actor.msgs.length = 0;
+  T.handleMessage(actor, { type: 'action', action: { type: 'taskComplete', uid: t.uid } });
   assert.strictEqual(t.done, false, 'задание не закрыто');
-  assert.ok(client.msgs.some((m) => m.type === 'taskRejected'), 'пришёл taskRejected');
-  assert.ok(!client.msgs.some((m) => m.type === 'taskAccepted'), 'нет ложного taskAccepted');
+  assert.ok(actor.msgs.some((m) => m.type === 'taskRejected'), 'пришёл taskRejected');
+  assert.ok(!actor.msgs.some((m) => m.type === 'taskAccepted'), 'нет ложного taskAccepted');
 
   match.state = globalThis.VP.match.STATE.PLAY;
-  client.msgs.length = 0;
-  T.handleMessage(client, { type: 'action', action: { type: 'taskComplete', uid: t.uid } });
+  actor.msgs.length = 0;
+  T.handleMessage(actor, { type: 'action', action: { type: 'taskComplete', uid: t.uid } });
   assert.strictEqual(t.done, true, 'в игре задание закрывается');
-  assert.ok(client.msgs.some((m) => m.type === 'taskAccepted'), 'пришёл taskAccepted');
+  assert.ok(actor.msgs.some((m) => m.type === 'taskAccepted'), 'пришёл taskAccepted');
 });
 
 test('реальный снапшот tickRoom отдаёт result после конца матча', () => {

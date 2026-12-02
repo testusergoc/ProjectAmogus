@@ -47,6 +47,7 @@ node tools/forgeforge.js --providers # доступные LLM-провайдер
 - Победа по заданиям считается только по живым членам экипажа: `countTasksDone`/`countTasksTotal` не учитывают мёртвых и саботажников.
 - Лимит саботажников один для настроек и `startRoom` (`maxImpostors`); при изменении ботов существующий выбор пересчитывается.
 - `completeTask` проверяет `STATE.PLAY` и дистанцию в ядре; сервер использует тот же радиус и отправляет `taskAccepted` только при `res.ok`.
+- Починка саботажа в ядре тоже проверяет `STATE.PLAY` и дистанцию: `fixLights`, `enterO2`, `solveO2`, `setReactorPad`.
 - Онлайн-клиенту не нужен `seed`: роли и задания назначает сервер.
 - Новые события ядра нужно и обработать в `handleEvent` (`server/rooms.js`), и добавить case в `processOnlineEvents` (`public/js/main.js`), иначе они потеряются.
 - `meeting` передаётся в снапшоте; клиент показывает его через `showOnlineMeeting`.
