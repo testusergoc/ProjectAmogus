@@ -1022,11 +1022,13 @@
     const remaining = p.tasks.filter((t) => !t.done);
     if (!task || task.done) {
       if (remaining.length === 0) { botIdleWalk(match, p, dt); return; }
-      // Выбираем ближайшую оставшуюся задачу, а не первую по списку.
-      let best = remaining[0], bestD = Infinity;
+      // Выбираем задачу с приоритетом: ближайшая + наименее занятые
+      let best = remaining[0], bestScore = Infinity;
       for (const t of remaining) {
         const d = Math.hypot(t.x - p.body.x, t.y - p.body.y);
-        if (d < bestD) { bestD = d; best = t; }
+        const urgency = t.done ? 0 : 1 / Math.max(t.timeLeft || 1, 1);
+        const score = d * 0.7 + (urgency || 0) * 100;
+        if (score < bestScore) { bestScore = score; best = t; }
       }
       task = ai.task = best;
       ai.taskDoneAt = 0;
