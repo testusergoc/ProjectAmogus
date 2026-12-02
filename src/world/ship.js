@@ -243,6 +243,8 @@
   function hasLineOfSight(x1, y1, x2, y2, opts) {
     const step = (opts && opts.step) || 14;
     const ignoreBlockers = !!(opts && opts.ignoreBlockers);
+    // Запертые гермодвери — такая же преграда для взгляда, как мебель.
+    const closedDoors = (opts && opts.closedDoors) || null;
     const d = Math.hypot(x2 - x1, y2 - y1);
     if (d < 1) return true;
     const steps = Math.ceil(d / step);
@@ -250,7 +252,7 @@
       const t = i / steps;
       const x = x1 + (x2 - x1) * t, y = y1 + (y2 - y1) * t;
       if (!onFloor(x, y)) return false;
-      if (!ignoreBlockers && inBlocker(x, y)) return false;
+      if (!ignoreBlockers && inBlocker(x, y, closedDoors)) return false;
     }
     return true;
   }

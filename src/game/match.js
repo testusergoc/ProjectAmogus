@@ -479,7 +479,7 @@
       if (!w.alive || w === killer || w.isImpostor) continue;
       const dist = Math.hypot(w.body.x - killer.body.x, w.body.y - killer.body.y);
       if (dist > B.impostorVision) continue;
-      if (!ship.hasLineOfSight(w.body.x, w.body.y, killer.body.x, killer.body.y, { step: 18 })) continue;
+      if (!ship.hasLineOfSight(w.body.x, w.body.y, killer.body.x, killer.body.y, { step: 18, closedDoors: doorSet(match) })) continue;
       w.ai.witness = { killerId: killer.id, at: match.time, victimId: best.id };
       w.ai.suspectId = killer.id;
       w.ai.suspectAt = match.time;
@@ -1159,7 +1159,7 @@
           if (p.isImpostor && (ai.ignoredCorpses || []).indexOf(q.id) !== -1) continue;
           const d = Math.hypot(q.corpseX - body.x, q.corpseY - body.y);
           if (d > 320) continue;
-          if (!ship.hasLineOfSight(body.x, body.y, q.corpseX, q.corpseY, { step: 18 })) continue;
+          if (!ship.hasLineOfSight(body.x, body.y, q.corpseX, q.corpseY, { step: 18, closedDoors: doorSet(match) })) continue;
           ai.reportTargetId = q.id;
           break;
         }
@@ -1513,7 +1513,7 @@
         const allies = match.players.filter((q) => {
           if (!q.alive || q.isImpostor || q === c) return false;
           if (Math.hypot(q.body.x - c.body.x, q.body.y - c.body.y) >= 170) return false;
-          return ship.hasLineOfSight(q.body.x, q.body.y, c.body.x, c.body.y, { step: 18 });
+          return ship.hasLineOfSight(q.body.x, q.body.y, c.body.x, c.body.y, { step: 18, closedDoors: doorSet(match) });
         }).length;
         const score = d * 0.6 + allies * 420 + (c.ai.mode === 'task' ? 0 : 200);
         if (score < bestScore) { bestScore = score; best = c; }
@@ -1547,7 +1547,7 @@
     const witnesses = match.players.filter((q) => {
       if (!q.alive || q.isImpostor || q === target) return false;
       if (Math.hypot(q.body.x - p.body.x, q.body.y - p.body.y) >= 190) return false;
-      return ship.hasLineOfSight(q.body.x, q.body.y, p.body.x, p.body.y, { step: 18 });
+      return ship.hasLineOfSight(q.body.x, q.body.y, p.body.x, p.body.y, { step: 18, closedDoors: doorSet(match) });
     });
     if (witnesses.length > 0 && d > B.killDistance) {
       const v = nearestVent(match, p);
