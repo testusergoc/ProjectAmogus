@@ -68,7 +68,7 @@ const server = http.createServer((req, res) => {
   try { pathname = decodeURIComponent(url.pathname); } catch (e) { pathname = '/'; }
 
   // API
-  if (pathname === '/api/health') {
+  if (pathname === '/api/health' || pathname === '/healthz') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ ok: true, uptime: process.uptime(), ...roomsModule.stats() }));
     return;
