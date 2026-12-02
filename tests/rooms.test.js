@@ -181,3 +181,27 @@ test('имена очищаются от HTML и управляющих симв
   assert.strictEqual(client.name, 'A'.repeat(14));
   assert.ok(!/[<>]/.test(client.name), 'в имени нет HTML-тегов');
 });
+
+test('сервер не даёт включить двух саботажников в маленькой комнате', () => {
+  const sent = [];
+  const client = {
+    id: 'h', name: 'Хост', colorId: 'red', ready: false,
+    conn: { send: (raw) => sent.push(JSON.parse(raw)), closed: false },
+    room: null,
+  };
+  const room = {
+    code: 'SMALL', name: 'Тест', hostId: 'h', clients: [client],
+    chat: [], state: 'lobby', settings: { impostors: 1, bots: 2 }, match: null,
+  };
+  client.room = room;
+  rooms.rooms.set('SMALL', room);
+  try {
+    T.handleMessage(client, { type: 'settings', impostors: 2 });
+    assert.strictEqual(room.settings.impostors, 1, 'двое импостеров на 3 игроках запрещены');
+    room.settings.bots = 6;
+    T.handleMessage(client, { type: 'settings', impostors: 2 });
+    assert.strictEqual(room.settings.impostors, 2, 'в большой комнате двое разрешены');
+  } finally {
+    rooms.rooms.delete('SMALL');
+  }
+});

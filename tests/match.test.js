@@ -437,3 +437,24 @@ test('задания вышедшего игрока не блокируют п�
   }
   assert.strictEqual(M.countTasksDone(m), total, 'счётчики совпали');
 });
+
+test('матч создаётся для любого числа игроков 1..10', () => {
+  // Раньше на 10 игроках падало: цветов всего 8, find() возвращал undefined.
+  for (let n = 1; n <= 10; n++) {
+    for (const imps of [1, 2, 3]) {
+      const m = M.createMatch({ seed: 100 + n, bots: n, impostors: imps });
+      assert.strictEqual(m.players.length, n, 'игроков ' + n);
+      for (const p of m.players) {
+        assert.ok(p.colorId, 'у игрока есть цвет (n=' + n + ')');
+        assert.ok(p.hex, 'у игрока есть оттенок (n=' + n + ')');
+      }
+    }
+  }
+});
+
+test('цвета повторяются, когда игроков больше, чем цветов', () => {
+  const m = M.createMatch({ seed: 77, bots: 10, impostors: 1 });
+  const uniq = new Set(m.players.map((p) => p.colorId));
+  assert.strictEqual(uniq.size, 8, 'задействованы все 8 цветов');
+  assert.strictEqual(m.players.length, 10);
+});

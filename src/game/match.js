@@ -156,7 +156,10 @@
     const usedColors = [];
     const usedNames = [];
     const add = (o) => {
-      const color = VP.data.COLORS.find((c) => usedColors.indexOf(c.id) === -1);
+      // Цветов меньше, чем мест в матче: на 10 игроках find() возвращал
+      // undefined и создание матча падало. Лишние крутятся по кругу.
+      const color = VP.data.COLORS.find((c) => usedColors.indexOf(c.id) === -1)
+        || VP.data.COLORS[usedColors.length % VP.data.COLORS.length];
       usedColors.push(color.id);
       const p = createPlayer({ id: 'p' + (match.nextPlayerId++), color, ...o });
       match.players.push(p);
