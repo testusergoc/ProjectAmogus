@@ -139,6 +139,8 @@
   /* Точки починки саботажа. */
   const SABOTAGE_POINTS = {
     lights: { x: 290, y: 770, room: 'electrical' },
+    // Связь чинится в навигации — самый дальний отсек от реактора.
+    comms: { x: 1330, y: 230, room: 'navigation' },
     o2: [
       { id: 'o2-a', x: 1000, y: 560, room: 'admin' },
       { id: 'o2-b', x: 400, y: 600, room: 'medbay' },

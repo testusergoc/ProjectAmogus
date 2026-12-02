@@ -794,6 +794,7 @@
       view.tasksDone = M.countTasksDone(match);
       view.tasksTotal = M.countTasksTotal(match);
       view.lightsOut = M.isLightsOut(match);
+      view.commsDown = !!(match.sabotage.active === 'comms' && !match.sabotage.fixed.comms);
       view.sabotage = {
         active: match.sabotage.active,
         timer: match.sabotage.timer,
@@ -816,7 +817,7 @@
       if (me) {
         view.me = { x: me.body.x, y: me.body.y, alive: me.alive, ghost: !me.alive };
         view.tasks = me.tasks;
-        view.showTasks = !S.isImpostor && me.alive;
+        view.showTasks = !S.isImpostor && me.alive && !view.commsDown;
       }
     } else if (S.snap) {
       const snap = S.snap;
@@ -826,6 +827,8 @@
       view.tasksTotal = snap.tasksTotal;
       view.sabotage = snap.sabotage;
       view.lightsOut = !!(snap.sabotage && snap.sabotage.active === 'lights' && !(snap.sabotage.fixed && snap.sabotage.fixed.lights));
+      // Сбой связи: карта, список заданий и мини-карта недоступны.
+      view.commsDown = !!(snap.sabotage && snap.sabotage.active === 'comms' && !(snap.sabotage.fixed && snap.sabotage.fixed.comms));
       for (const p of snap.players) {
         const isMe = p.id === S.youId;
         let x = p.x, y = p.y;
@@ -851,7 +854,7 @@
         const isDone = t.done;
         return { uid: t.uid, x: t.x, y: t.y, done: isDone, type: t.type, room: t.room, name: t.name, uidRef: t.uid };
       });
-      view.showTasks = !S.isImpostor;
+      view.showTasks = !S.isImpostor && !view.commsDown;
     }
     return view;
   }
@@ -899,7 +902,8 @@
       renderer.render(view);
       if (uiActive) {
         ui.updateHud(S.mode === 'local' ? localHudSnap() : S.snap, view.me, computeCanDo(view));
-        if (ui.minimap && !ui.mobile) ui.minimap.draw(view, renderer.time);
+        // При сбое связи мини-карта гаснет: это и есть смысл саботажа.
+        if (ui.minimap && !ui.mobile && !view.commsDown) ui.minimap.draw(view, renderer.time);
       }
     }
     requestAnimationFrame(frame);
@@ -920,7 +924,10 @@
       roundTimer: m.roundTimer,
       tasksDone: M.countTasksDone(m),
       tasksTotal: M.countTasksTotal(m),
-      sabotage: { active: m.sabotage.active, timer: m.sabotage.timer, fixed: m.sabotage.fixed },
+      sabotage: {
+        active: m.sabotage.active, timer: m.sabotage.timer, fixed: m.sabotage.fixed,
+        commsDown: !!(m.sabotage.active === 'comms' && !m.sabotage.fixed.comms),
+      },
       players: m.players.map((p) => ({ id: p.id, alive: p.alive })),
       canSeeMeeting: true,
       meeting: m.meeting,
@@ -1081,7 +1088,7 @@
     const corpse = view.players.find((p) => !p.alive && p.corpseX != null && Math.hypot(p.corpseX - me.x, p.corpseY - me.y) < B.reportDistance);
     can.report = !!corpse && !S.isImpostor;
     // Задание
-    if (!S.isImpostor && view.tasks) {
+    if (!S.isImpostor && view.tasks && !view.commsDown) {
       const t = view.tasks.find((x) => !x.done && Math.hypot(x.x - me.x, x.y - me.y) < 46);
       can.task = !!t;
       S.activeTaskPoint = t || null;
@@ -1114,6 +1121,11 @@
     if (sab === 'lights') {
       const pt = ship.sabotagePoints.lights;
       if (Math.hypot(pt.x - me.x, pt.y - me.y) < 60) return { type: 'lights', label: 'Починить свет', x: pt.x, y: pt.y };
+    }
+    // Связь
+    if (sab === 'comms') {
+      const pt = ship.sabotagePoints.comms;
+      if (Math.hypot(pt.x - me.x, pt.y - me.y) < 60) return { type: 'comms', label: 'Восстановить связь', x: pt.x, y: pt.y };
     }
     // Кислород
     if (sab === 'o2') {
@@ -1198,6 +1210,15 @@
             onSolved: () => {
               if (S.mode === 'online') VP.net.send({ type: 'action', action: { type: 'fixLights', solved: true } });
               else localAction({ type: 'fixLights' });
+            },
+          });
+        } else if (ctx.type === 'comms') {
+          const mg = VP.minigames.createLights(U.makeRng((Math.random() * 1e9) | 0));
+          ui.openTask({
+            title: 'Терминал связи', hint: mg.hint, kicker: 'САБОТАЖ · СВЯЗЬ', mg,
+            onSolved: () => {
+              if (S.mode === 'online') VP.net.send({ type: 'action', action: { type: 'fixComms', solved: true } });
+              else localAction({ type: 'fixComms' });
             },
           });
         } else if (ctx.type === 'o2') {

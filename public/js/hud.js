@@ -306,7 +306,12 @@
       $('taskFill').style.width = pct + '%';
       // Счётчик показывает личные задания, полоса — прогресс всей команды.
       const my = this.myTasksProgress ? this.myTasksProgress() : null;
-      $('taskCount').textContent = my ? (my.done + ' / ' + my.total + ' ваших') : (done + ' / ' + total);
+      const commsDown = !!(snap.sabotage && snap.sabotage.commsDown);
+      const top = document.querySelector('.hud-top');
+      if (top) top.classList.toggle('comms-down', commsDown);
+      $('taskCount').textContent = commsDown
+        ? 'СВЯЗЬ ПОТЕРЯНА'
+        : (my ? (my.done + ' / ' + my.total + ' ваших') : (done + ' / ' + total));
       $('taskCount').title = 'Команда: ' + done + ' / ' + total;
       $('roundTimer').textContent = U.formatTime(snap.roundTimer || 0);
       $('roundTimer').style.color = (snap.roundTimer || 0) < 60 ? '#ff8595' : '';
@@ -320,15 +325,19 @@
       if (sab && sab.active) {
         const def = VP.data.SABOTAGES.find((s) => s.id === sab.active);
         banner.classList.remove('hidden');
-        banner.classList.remove('o2', 'lights', 'doors');
+        banner.classList.remove('o2', 'lights', 'doors', 'comms');
         if (sab.active === 'o2') banner.classList.add('o2');
         else if (sab.active === 'lights') banner.classList.add('lights');
         else if (sab.active === 'doors') banner.classList.add('doors');
+        else if (sab.active === 'comms') banner.classList.add('comms');
         $('sabText').textContent = def ? def.name : sab.active.toUpperCase();
         $('sabTimer').textContent = sab.active === 'lights' ? 'СВЕТ' : U.formatTime(Math.max(0, sab.timer));
         if (sab.active === 'lights' && sab.fixed && sab.fixed.lights) $('sabTimer').textContent = 'ЧИНИТСЯ';
         // Двери не чинят: плашка прямо говорит, что их надо переждать.
         if (sab.active === 'doors') $('sabTimer').textContent = U.formatTime(Math.max(0, sab.timer)) + ' · ЖДАТЬ';
+        if (sab.active === 'comms') {
+          $('sabTimer').textContent = 'НЕТ СВЯЗИ · ' + U.formatTime(Math.max(0, sab.timer));
+        }
       } else banner.classList.add('hidden');
       // Кнопки
       this.updateActionButtons(snap, localPlayer, canDo);

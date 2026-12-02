@@ -831,6 +831,19 @@ function handleAction(client, msg) {
       if (!res.ok) send(client, { type: 'actionFailed', action: act.type, reason: msg.reasonSeq });
       break;
     }
+    case 'fixComms': {
+      // Связь чинят только у терминала в навигации: дистанцию дублирует ядро,
+      // но лишний отказ не даёт надеяться на «починку из коридора».
+      const pt = VP.ship.sabotagePoints.comms;
+      const far = Math.hypot(pt.x - p.body.x, pt.y - p.body.y) >= 70;
+      if (far || !act.solved) {
+        send(client, { type: 'actionFailed', action: act.type, reason: msg.reasonSeq });
+        break;
+      }
+      const res = M.action(match, client.id, { type: 'fixComms' });
+      if (!res.ok) send(client, { type: 'actionFailed', action: act.type, reason: msg.reasonSeq });
+      break;
+    }
     case 'o2Open': {
       if (!p.alive || typeof act.pointId !== 'string') { rejectAction(client, act, msg); break; }
       const res = M.action(match, client.id, act);

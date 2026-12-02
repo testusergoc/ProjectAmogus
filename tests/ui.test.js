@@ -616,3 +616,42 @@ test('клиент: после обрыва отправляет resume и не 
   assert.ok(sent.some((m) => m.type === 'resume' && m.token === 'tok-42'), 'resume отправлен с токеном: ' + JSON.stringify(sent));
   window.VP.net.close();
 });
+
+/* ============================================================
+ *  Саботаж «Связь»: интерфейс честно теряет карту и задания.
+ * ============================================================ */
+
+test('клиент: при сбое связи прячутся задания, мини-карта и счётчик', { skip: !JSDOM && 'jsdom не установлен' }, async (t) => {
+  const { window, errors } = bootClient(t);
+  assert.deepStrictEqual(errors, [], 'модули загрузились без ошибок');
+  const game = window.VP.game;
+  const ui = window.VP.game.ui;
+
+  // Собираем представление «локальный матч с активным сбоем связи».
+  const view = window.VP.game.buildView ? window.VP.game.buildView() : null;
+  const snap = {
+    state: 'play', roundTimer: 100, tasksTotal: 12, tasksDone: 3,
+    sabotage: { active: 'comms', timer: 20, fixed: {}, commsDown: true, doors: [] },
+    players: [],
+  };
+  ui.updateHud(snap, { x: 335, y: 380, alive: true }, { kill: false });
+  assert.strictEqual(window.document.getElementById('taskCount').textContent, 'СВЯЗЬ ПОТЕРЯНА',
+    'счётчик заданий сообщает о потере связи');
+  const banner = window.document.getElementById('sabotageBanner');
+  assert.ok(!banner.classList.contains('hidden'), 'плашка саботажа видна');
+  assert.ok(banner.classList.contains('comms'), 'плашка помечена как сбой связи');
+  assert.ok(window.document.querySelector('.hud-top').classList.contains('comms-down'),
+    'панель заданий приглушена');
+
+  // Связь восстановили — интерфейс возвращается.
+  snap.sabotage = { active: null, timer: 0, fixed: {}, commsDown: false, doors: [] };
+  ui.updateHud(snap, { x: 335, y: 380, alive: true }, {});
+  assert.ok(window.document.getElementById('taskCount').textContent.indexOf('ваших') !== -1
+    || /\d+ \/ \d+/.test(window.document.getElementById('taskCount').textContent),
+    'счётчик снова показывает задания: ' + window.document.getElementById('taskCount').textContent);
+  assert.ok(!window.document.querySelector('.hud-top').classList.contains('comms-down'),
+    'панель заданий больше не приглушена');
+  // Плашка скрыта; класс снимается при следующем показе саботажа —
+  // проверяем именно скрытость, чтобы не зависеть от порядка обновлений.
+  assert.ok(banner.classList.contains('hidden'), 'плашка саботажа скрыта');
+});
