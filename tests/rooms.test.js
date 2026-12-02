@@ -680,3 +680,42 @@ test('resume забирает сессию, даже если старый со�
   assert.strictEqual(oldConn.closed, true, 'старый сокет закрыт');
   T.handleMessage(c2, { type: 'leave' });
 });
+
+test('закрытие старого сокета после resume не удаляет новую сессию', async () => {
+  const { EventEmitter } = require('events');
+  const makeConn = () => {
+    const c = new EventEmitter();
+    c.closed = false;
+    c.sent = [];
+    c.send = (raw) => c.sent.push(JSON.parse(raw));
+    // close намеренно асинхронный: сервер получает его уже после resume.
+    c.close = () => setTimeout(() => {
+      if (c.closed) return;
+      c.closed = true;
+      c.emit('close');
+    }, 5);
+    return c;
+  };
+  const post = (c, obj) => c.emit('message', JSON.stringify(obj));
+  const first = makeConn();
+  rooms.onConnection(first);
+  post(first, { type: 'hello', name: 'Хост' });
+  post(first, { type: 'create', name: 'Гонка' });
+  const session = first.sent.find((m) => m.type === 'session');
+  assert.ok(session && session.token);
+
+  const second = makeConn();
+  rooms.onConnection(second);
+  post(second, { type: 'hello', name: 'Хост' });
+  post(second, { type: 'resume', token: session.token });
+  assert.ok(second.sent.some((m) => m.type === 'resumed'));
+  await new Promise((r) => setTimeout(r, 30)); // first.close приходит после resume
+
+  const third = makeConn();
+  rooms.onConnection(third);
+  post(third, { type: 'hello', name: 'Хост' });
+  post(third, { type: 'resume', token: session.token });
+  assert.ok(third.sent.some((m) => m.type === 'resumed'), 'сессия пережила закрытие старого сокета');
+
+  post(third, { type: 'leave' });
+});
