@@ -1048,7 +1048,11 @@
           tally[t] = (tally[t] || 0) + 1;
         }
       }
-      const totalVotes = m.votedCount || Object.keys(votes).length || Object.values(tally).reduce((a, b) => a + b, 0);
+      // Голоса «скип» в tally не попадают, поэтому сумму по tally берём как
+      // нижнюю границу: иначе после события voteCast (без сырых голосов)
+      // знаменатель занижался и полоски прыгали на 100%.
+      const counted = Object.values(tally).reduce((a, b) => a + b, 0);
+      const totalVotes = Math.max(m.votedCount || 0, Object.keys(votes).length, counted);
       for (const card of $('voteGrid').children) {
         const pid = card.dataset.pid;
         const n = tally[pid] || 0;
