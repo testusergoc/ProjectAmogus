@@ -175,9 +175,10 @@
     if (r <= 0) return onFloor(x, y) && !inBlocker(x, y);
     // центр + 8 точек по окружности
     if (!onFloor(x, y) || inBlocker(x, y)) return false;
+    const cos = Math.cos, sin = Math.sin, PI2 = Math.PI * 2;
     for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2;
-      const px = x + Math.cos(a) * r, py = y + Math.sin(a) * r;
+      const a = (i / 8) * PI2;
+      const px = x + cos(a) * r, py = y + sin(a) * r;
       if (!onFloor(px, py) || inBlocker(px, py)) return false;
     }
     return true;
