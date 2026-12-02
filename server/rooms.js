@@ -819,6 +819,12 @@ function handleAction(client, msg) {
       if (!res.ok) rejectAction(client, act, msg);
       break;
     }
+    case 'fixComms': {
+      if (!p.alive) { rejectAction(client, act, msg); break; }
+      const res = M.action(match, client.id, { type: 'fixComms' });
+      if (!res.ok) rejectAction(client, act, msg);
+      break;
+    }
     case 'fixLights': {
       // Валидация: обычный член экипажа — только у электрощита, инженер — издалека.
       const pt = VP.ship.sabotagePoints.lights;

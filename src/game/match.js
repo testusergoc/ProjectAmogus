@@ -584,6 +584,7 @@
       match.sabotage.fixed = { 'o2-a': false, 'o2-b': false };
     }
     if (kind === 'lights') match.sabotage.fixed = { lights: false };
+    if (kind === 'comms') match.sabotage.fixed = { comms: false };
     p.sabotageReadyAt = match.time + B.sabotageCooldown;
     pushEvent(match, { type: 'sabotage', kind, byId: p.id });
     return true;
@@ -638,6 +639,7 @@
   }
 
   function isLightsOut(match) { return match.sabotage.active === 'lights' && !match.sabotage.fixed.lights; }
+  function isCommsDown(match) { return match.sabotage.active === 'comms' && !match.sabotage.fixed.comms; }
 
   function tickSabotage(match, dt) {
     const s = match.sabotage;
@@ -649,6 +651,7 @@
     if (s.active === 'o2') {
       if (s.fixed['o2-a'] && s.fixed['o2-b']) { clearSabotage(match); return; }
     }
+    if (s.active === 'comms' && (s.fixed.comms || s.timer <= 0)) { clearSabotage(match); return; }
     if (s.active === 'doors') tickDoors(match);
   }
 
@@ -718,6 +721,15 @@
     match.sabotage.fixed[pointId] = true;
     pushEvent(match, { type: 'o2Fixed', playerId: p.id, pointId });
     if (match.sabotage.fixed['o2-a'] && match.sabotage.fixed['o2-b']) clearSabotage(match);
+    return true;
+  }
+
+  function fixComms(match, p) {
+    if (!p || !p.alive || match.state !== STATE.PLAY || match.sabotage.active !== 'comms') return false;
+    const pt = ship.sabotagePoints.comms;
+    if (Math.hypot(pt.x - p.body.x, pt.y - p.body.y) > 70) return false;
+    match.sabotage.fixed.comms = true;
+    clearSabotage(match);
     return true;
   }
 
@@ -959,6 +971,7 @@
       case 'o2Open': return { ok: enterO2(match, p, act.pointId) };
       case 'o2Solve': return { ok: solveO2(match, p, act.pointId, act.code) };
       case 'reactorPad': return { ok: setReactorPad(match, p, act.index, act.holding) };
+      case 'fixComms': return { ok: fixComms(match, p) };
       case 'emergency': return { ok: useEmergency(match, p) };
       case 'vote': return { ok: castVote(match, playerId, act.targetId) };
       case 'taskComplete': return { ok: completeTask(match, p, act.uid) };
@@ -1183,14 +1196,15 @@
     if (!p.isImpostor) {
       const sab = match.sabotage.active;
       if (!sab) {
-        if (ai.mode === 'fixLights' || ai.mode === 'reactor' || ai.mode === 'o2') ai.mode = 'task';
+        if (ai.mode === 'fixLights' || ai.mode === 'fixComms' || ai.mode === 'reactor' || ai.mode === 'o2') ai.mode = 'task';
         ai.lightsStarted = 0;
       } else {
         const role = crewSabotageRole(match, p);
         if (sab === 'lights' && role === 'lights') ai.mode = 'fixLights';
+        else if (sab === 'comms' && role === 'comms') ai.mode = 'fixComms';
         else if (sab === 'reactor' && (role === 'pad0' || role === 'pad1')) { ai.mode = 'reactor'; ai.pad = role === 'pad1' ? 1 : 0; }
         else if (sab === 'o2' && (role === 'o2-a' || role === 'o2-b')) { ai.mode = 'o2'; ai.o2Point = role; }
-        else if (ai.mode === 'fixLights' || ai.mode === 'reactor' || ai.mode === 'o2') ai.mode = 'task';
+        else if (ai.mode === 'fixLights' || ai.mode === 'fixComms' || ai.mode === 'reactor' || ai.mode === 'o2') ai.mode = 'task';
       }
     }
 
@@ -1198,6 +1212,7 @@
       case 'reactor': botReactor(match, p, dt); break;
       case 'o2': botO2(match, p, dt); break;
       case 'fixLights': botFixLights(match, p, dt); break;
+      case 'fixComms': botFixComms(match, p, dt); break;
       case 'flee': botFlee(match, p, dt); break;
       case 'escape': botEscape(match, p, dt); break;
       case 'meetingGoal': botIdleWalk(match, p, dt); break;
@@ -1374,8 +1389,14 @@
       return match._crewAssign.map[p.id] || null;
     }
     const crew = match.players.filter((q) => q.alive && !q.isImpostor && !q.venting);
-    const kinds = key === 'reactor' ? ship.reactorPads : key === 'o2' ? ship.sabotagePoints.o2 : [ship.sabotagePoints.lights];
-    const roles = key === 'reactor' ? ['pad0', 'pad1'] : key === 'o2' ? ['o2-a', 'o2-b'] : ['lights'];
+    const kinds = key === 'reactor' ? ship.reactorPads
+      : key === 'o2' ? ship.sabotagePoints.o2
+        : key === 'comms' ? [ship.sabotagePoints.comms]
+          : [ship.sabotagePoints.lights];
+    const roles = key === 'reactor' ? ['pad0', 'pad1']
+      : key === 'o2' ? ['o2-a', 'o2-b']
+        : key === 'comms' ? ['comms']
+          : ['lights'];
     const map = {};
     // Жадное назначение: каждому посту — ближайший ещё не занятый член экипажа.
     const taken = [];
@@ -1421,6 +1442,14 @@
       solveO2(match, p, pointId, match.o2Codes[pointId]);
       p.ai.o2Started = 0;
     }
+  }
+
+  function botFixComms(match, p, dt) {
+    if (match.sabotage.active !== 'comms') { p.ai.mode = 'task'; return; }
+    const pt = ship.sabotagePoints.comms;
+    if (Math.hypot(pt.x - p.body.x, pt.y - p.body.y) > 54) { moveAlong(match, p, pt, 1.1); return; }
+    p.body.moving = false;
+    fixComms(match, p);
   }
 
   function botFixLights(match, p, dt) {
@@ -1636,9 +1665,9 @@
     createMatch, tick, action, getPlayer, getLocal,
     STATE, DT, TICK_RATE, ROUND_SECONDS, MAX_PLAYERS,
     aliveCrew, aliveImpostors, countTasksTotal, countTasksDone,
-    tryKill, tryReport, isLightsOut, nearestCorpse, canVent, tryMove,
+    tryKill, tryReport, isLightsOut, isCommsDown, nearestCorpse, canVent, tryMove,
     castVote, useEmergency, startMeeting, resolveVotes, sendMeetingChat,
-    setReactorPad, fixLights, solveO2, enterO2, isEngineer, repairHoldTime,
+    setReactorPad, fixLights, fixComms, solveO2, enterO2, isEngineer, repairHoldTime,
     SABOTAGES: VP.data.SABOTAGES,
     setHost, beginRound, serializeFor, eventsSplice, pushEvent, setState, endGame,
     _test: { chooseFakeTask },

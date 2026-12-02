@@ -786,6 +786,7 @@
       tasksDone: 0,
       tasksTotal: 0,
       lightsOut: false,
+      commsDown: false,
     };
     if (S.mode === 'local' && S.match) {
       const match = S.match;
@@ -794,6 +795,7 @@
       view.tasksDone = M.countTasksDone(match);
       view.tasksTotal = M.countTasksTotal(match);
       view.lightsOut = M.isLightsOut(match);
+      view.commsDown = M.isCommsDown(match);
       view.sabotage = {
         active: match.sabotage.active,
         timer: match.sabotage.timer,
@@ -826,6 +828,7 @@
       view.tasksTotal = snap.tasksTotal;
       view.sabotage = snap.sabotage;
       view.lightsOut = !!(snap.sabotage && snap.sabotage.active === 'lights' && !(snap.sabotage.fixed && snap.sabotage.fixed.lights));
+      view.commsDown = !!(snap.sabotage && snap.sabotage.active === 'comms' && !(snap.sabotage.fixed && snap.sabotage.fixed.comms));
       for (const p of snap.players) {
         const isMe = p.id === S.youId;
         let x = p.x, y = p.y;
@@ -899,7 +902,10 @@
       renderer.render(view);
       if (uiActive) {
         ui.updateHud(S.mode === 'local' ? localHudSnap() : S.snap, view.me, computeCanDo(view));
-        if (ui.minimap && !ui.mobile) ui.minimap.draw(view, renderer.time);
+        if (ui.minimap && !ui.mobile) {
+          ui.setCommsDown(!!view.commsDown);
+          if (!view.commsDown) ui.minimap.draw(view, renderer.time);
+        }
       }
     }
     requestAnimationFrame(frame);
@@ -1111,6 +1117,11 @@
       const pt = ship.sabotagePoints.lights;
       if (Math.hypot(pt.x - me.x, pt.y - me.y) < 60) return { type: 'lights', label: 'Починить свет', x: pt.x, y: pt.y };
     }
+    // Связь
+    if (sab === 'comms') {
+      const pt = ship.sabotagePoints.comms;
+      if (Math.hypot(pt.x - me.x, pt.y - me.y) < 60) return { type: 'comms', label: 'Починить связь', x: pt.x, y: pt.y };
+    }
     // Кислород
     if (sab === 'o2') {
       for (const pt of ship.sabotagePoints.o2) {
@@ -1194,6 +1205,15 @@
             onSolved: () => {
               if (S.mode === 'online') VP.net.send({ type: 'action', action: { type: 'fixLights', solved: true } });
               else localAction({ type: 'fixLights' });
+            },
+          });
+        } else if (ctx.type === 'comms') {
+          const mg = VP.minigames.createWires(U.makeRng((Math.random() * 1e9) | 0));
+          ui.openTask({
+            title: 'Панель связи', hint: mg.hint, kicker: 'САБОТАЖ · СВЯЗЬ', mg,
+            onSolved: () => {
+              if (S.mode === 'online') VP.net.send({ type: 'action', action: { type: 'fixComms' } });
+              else localAction({ type: 'fixComms' });
             },
           });
         } else if (ctx.type === 'o2') {

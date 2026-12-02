@@ -173,6 +173,37 @@ test('саботаж света: починка возвращает свет', 
   assert.strictEqual(m.sabotage.active, null);
 });
 
+test('саботаж связи: чинится у панели и гасит мини-карту', () => {
+  const m = play(make(201), 3);
+  const imp = m.players.find((p) => p.isImpostor);
+  imp.sabotageReadyAt = 0;
+  m.sabotage.active = null;
+  assert.strictEqual(M.action(m, imp.id, { type: 'sabotage', kind: 'comms' }).ok, true);
+  assert.strictEqual(m.sabotage.active, 'comms');
+  assert.strictEqual(M.isCommsDown(m), true);
+  const crew = m.players.find((p) => !p.isImpostor && p.alive);
+  const pt = VP.ship.sabotagePoints.comms;
+  crew.body.x = pt.x + 300; crew.body.y = pt.y;
+  assert.strictEqual(M.action(m, crew.id, { type: 'fixComms' }).ok, false, 'издалека не чинится');
+  crew.body.x = pt.x; crew.body.y = pt.y;
+  assert.strictEqual(M.action(m, crew.id, { type: 'fixComms' }).ok, true);
+  assert.strictEqual(m.sabotage.active, null);
+  assert.strictEqual(M.isCommsDown(m), false);
+});
+
+test('саботаж связи: таймер истёк — связь вернулась без взрыва', () => {
+  const m = play(make(202), 3);
+  const imp = m.players.find((p) => p.isImpostor);
+  imp.sabotageReadyAt = 0;
+  m.sabotage.active = null;
+  M.action(m, imp.id, { type: 'sabotage', kind: 'comms' });
+  m.sabotage.timer = 0.01;
+  M.tick(m, 0.05, {});
+  assert.strictEqual(m.sabotage.active, null);
+  assert.notStrictEqual(m.state, M.STATE.END, 'сбой связи не убивает');
+  assert.strictEqual(M.isCommsDown(m), false);
+});
+
 test('кислород: два кода — починка', () => {
   const m = play(make(21), 3);
   const imp = m.players.find((p) => p.isImpostor);
