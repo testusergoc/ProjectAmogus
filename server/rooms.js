@@ -239,6 +239,7 @@ function startRoom(room) {
   const playerCount = Math.min(MAX_CLIENTS, Math.max(totalHumans + room.settings.bots, totalHumans));
   const match = M.createMatch({
     seed,
+    // createMatch добавляет ровно bots игроков; людей потом сажаем на их места.
     bots: playerCount,
     impostors: room.settings.impostors,
     localId: null,          // людей подключаем отдельно
@@ -257,7 +258,12 @@ function startRoom(room) {
     if (col) applyColor(slot, col, match);
   });
   // Роли заново, чтобы люди не «попали» в уже посчитанного саботажника случайно дважды.
-  const wanted = Math.max(1, Math.min(room.settings.impostors, maxImpostors(match.players.length)));
+  // Инвариант: саботажников от 1 до n-1. Без верхней границы комната из
+  // одного человека получала роль импостера единственному игроку.
+  const n = match.players.length;
+  const wanted = n >= 2
+    ? Math.max(1, Math.min(room.settings.impostors, maxImpostors(n), n - 1))
+    : 0;
   const pool = VP.util.makeRng(seed ^ 0xabcdef);
   for (const p of match.players) p.isImpostor = false;
   const shuffled = pool.shuffle(match.players.slice());

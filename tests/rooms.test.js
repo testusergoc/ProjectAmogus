@@ -429,3 +429,30 @@ test('отказ саботажа и починки света приходит 
   const lightFail = client.msgs.filter((m) => m.type === 'actionFailed' && m.action === 'fixLights');
   assert.strictEqual(lightFail.length, 1, 'починка вдали от щита отклонена с сообщением');
 });
+
+test('онлайн: комната из одного человека не получает импостера', () => {
+  // startRoom переназначает роли своим RNG, минуя инвариант assignRoles:
+  // wanted = max(1, ...) давал саботажника единственному игроку.
+  const solo = fakeClient('u1', 'Один');
+  const room = makeRoom([solo]);
+  room.settings = { impostors: 1, bots: 0 };
+  T.startRoom(room);
+  if (room.tickHandle) clearInterval(room.tickHandle);
+  const m = room.match;
+  assert.strictEqual(m.players.length, 1, 'в матче ровно один игрок');
+  assert.strictEqual(m.players.filter((p) => p.isImpostor).length, 0, 'импостер не назначен');
+  assert.deepStrictEqual(m.impostorIds, [], 'список импостеров пуст');
+
+  // А с двумя людьми роли уже нужны.
+  const a = fakeClient('u2', 'А');
+  const b = fakeClient('u3', 'Б');
+  const room2 = makeRoom([a, b]);
+  room2.code = 'TST2';
+  room2.settings = { impostors: 1, bots: 0 };
+  T.startRoom(room2);
+  if (room2.tickHandle) clearInterval(room2.tickHandle);
+  const m2 = room2.match;
+  const imps = m2.players.filter((p) => p.isImpostor).length;
+  assert.strictEqual(m2.players.length, 2);
+  assert.strictEqual(imps, 1, 'ровно один саботажник на двоих');
+});
