@@ -737,3 +737,27 @@ test('бот в вентиляции не ходит по кораблю нев�
   }
   assert.strictEqual(imp.venting, false, 'бот покинул вентиляцию');
 });
+
+test('в матче всегда есть и экипаж, и саботажник', () => {
+  // createMatch({ bots: 1, impostors: 1 }) выдавал роль единственному
+  // игроку: матч заканчивался победой импостера по 'wiped' в первом тике.
+  let bad = 0;
+  for (let bots = 1; bots <= 12; bots++) {
+    for (let impostors = 1; impostors <= 3; impostors++) {
+      const m = M.createMatch({ seed: bots * 7 + impostors, bots, impostors });
+      const n = m.players.length;
+      const imps = m.players.filter((p) => p.isImpostor).length;
+      if (n >= 2 && (imps < 1 || imps >= n)) {
+        bad++;
+        assert.fail('bots=' + bots + ' impostors=' + impostors + ': ' + imps + ' импостеров из ' + n);
+      }
+      if (n < 2 && imps > 0) bad++;
+    }
+  }
+  assert.strictEqual(bad, 0);
+
+  // Отдельно тот самый случай: один игрок не может быть саботажником.
+  const solo = M.createMatch({ seed: 3, bots: 1, impostors: 1 });
+  assert.strictEqual(solo.players.length, 1);
+  assert.strictEqual(solo.players.filter((p) => p.isImpostor).length, 0, 'единственный игрок — не импостер');
+});
