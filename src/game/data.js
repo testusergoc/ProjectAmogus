@@ -83,6 +83,7 @@
     emergencyButtonUses: 1,
     reactorTime: 42,
     lightsTime: 30,
+    commsTime: 30,
     o2Time: 34,
     ventKillLockTime: 1.4,
     crewVision: 250,
@@ -145,7 +146,7 @@
       icon: 'comms',
       requiresTwo: false,
       time: BALANCE.commsTime,
-      desc: 'Восстановите связь в навигации: без неё не работают карта и задания.',
+      desc: 'Почините панель связи в навигации, чтобы вернуть карту и список задач.',
       color: '#a55eea',
     },
     {

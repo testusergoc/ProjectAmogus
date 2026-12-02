@@ -119,6 +119,10 @@ function makeClient(conn, hello) {
   return client;
 }
 
+function dropSession(client) {
+  if (client && sessions.get(client.token) === client) sessions.delete(client.token);
+}
+
 function sendSession(client) {
   if (!client.room) return;
   send(client, {
@@ -221,7 +225,7 @@ function leaveRoom(client) {
   const room = client.room;
   if (!room) return;
   if (client.resumeTimer) { clearTimeout(client.resumeTimer); client.resumeTimer = null; }
-  sessions.delete(client.token);
+  dropSession(client);
   room.clients = room.clients.filter((c) => c !== client);
   client.room = null;
   client.disconnected = false;
@@ -230,7 +234,10 @@ function leaveRoom(client) {
     rooms.delete(room.code);
     return;
   }
-  if (room.hostId === client.id) room.hostId = room.clients[0].id;
+  if (room.hostId === client.id) {
+    const next = room.clients.find((c) => !c.disconnected) || room.clients[0];
+    room.hostId = next.id;
+  }
   if (room.match) {
     // Вышедший игрок «выпадает»: помечаем мёртвым и продолжаем.
     const p = M.getPlayer(room.match, client.id);
@@ -263,7 +270,7 @@ function disconnectClient(client) {
   client.resumeTimer = setTimeout(() => {
     client.resumeTimer = null;
     if (client.room) leaveRoom(client);
-    sessions.delete(client.token);
+    else dropSession(client);
   }, RESUME_GRACE_MS);
   broadcast(room, { type: 'toast', text: client.name + ' переподключается' });
 }
@@ -656,7 +663,7 @@ function onConnection(conn) {
 
   conn.on('close', () => {
     if (client.room) disconnectClient(client);
-    else sessions.delete(client.token);
+    else dropSession(client);
     clients.delete(conn);
   });
 }
@@ -819,6 +826,12 @@ function handleAction(client, msg) {
       if (!res.ok) rejectAction(client, act, msg);
       break;
     }
+    case 'fixComms': {
+      if (!p.alive) { rejectAction(client, act, msg); break; }
+      const res = M.action(match, client.id, { type: 'fixComms' });
+      if (!res.ok) rejectAction(client, act, msg);
+      break;
+    }
     case 'fixLights': {
       // Валидация: обычный член экипажа — только у электрощита, инженер — издалека.
       const pt = VP.ship.sabotagePoints.lights;
@@ -893,5 +906,5 @@ function stats() {
 
 module.exports = {
   onConnection, stats, rooms,
-  _test: { startRoom, tickRoom, handleMessage, handleEvent, filterEventsFor, finishRound, disconnectClient },
+  _test: { startRoom, tickRoom, handleMessage, handleEvent, filterEventsFor, finishRound, disconnectClient, leaveRoom },
 };

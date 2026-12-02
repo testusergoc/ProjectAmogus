@@ -333,6 +333,7 @@
         $('sabText').textContent = def ? def.name : sab.active.toUpperCase();
         $('sabTimer').textContent = sab.active === 'lights' ? 'СВЕТ' : U.formatTime(Math.max(0, sab.timer));
         if (sab.active === 'lights' && sab.fixed && sab.fixed.lights) $('sabTimer').textContent = 'ЧИНИТСЯ';
+        if (sab.active === 'comms') $('sabTimer').textContent = 'НЕТ СВЯЗИ';
         // Двери не чинят: плашка прямо говорит, что их надо переждать.
         if (sab.active === 'doors') $('sabTimer').textContent = U.formatTime(Math.max(0, sab.timer)) + ' · ЖДАТЬ';
         if (sab.active === 'comms') {
@@ -443,6 +444,11 @@
     }
 
     hideRole() { clearInterval(this._roleTimer); $('roleScreen').classList.add('hidden'); }
+
+    setCommsDown(down) {
+      const w = $('minimapWrap');
+      if (w) w.classList.toggle('comms-down', !!down);
+    }
 
     // Клик по карточке роли — пропустить отсчёт
     skipRoleCountdown() {

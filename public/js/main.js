@@ -786,6 +786,7 @@
       tasksDone: 0,
       tasksTotal: 0,
       lightsOut: false,
+      commsDown: false,
     };
     if (S.mode === 'local' && S.match) {
       const match = S.match;
@@ -794,7 +795,7 @@
       view.tasksDone = M.countTasksDone(match);
       view.tasksTotal = M.countTasksTotal(match);
       view.lightsOut = M.isLightsOut(match);
-      view.commsDown = !!(match.sabotage.active === 'comms' && !match.sabotage.fixed.comms);
+      view.commsDown = M.isCommsDown(match);
       view.sabotage = {
         active: match.sabotage.active,
         timer: match.sabotage.timer,
@@ -827,7 +828,6 @@
       view.tasksTotal = snap.tasksTotal;
       view.sabotage = snap.sabotage;
       view.lightsOut = !!(snap.sabotage && snap.sabotage.active === 'lights' && !(snap.sabotage.fixed && snap.sabotage.fixed.lights));
-      // Сбой связи: карта, список заданий и мини-карта недоступны.
       view.commsDown = !!(snap.sabotage && snap.sabotage.active === 'comms' && !(snap.sabotage.fixed && snap.sabotage.fixed.comms));
       for (const p of snap.players) {
         const isMe = p.id === S.youId;
@@ -902,8 +902,10 @@
       renderer.render(view);
       if (uiActive) {
         ui.updateHud(S.mode === 'local' ? localHudSnap() : S.snap, view.me, computeCanDo(view));
-        // При сбое связи мини-карта гаснет: это и есть смысл саботажа.
-        if (ui.minimap && !ui.mobile && !view.commsDown) ui.minimap.draw(view, renderer.time);
+        if (ui.minimap && !ui.mobile) {
+          ui.setCommsDown(!!view.commsDown);
+          if (!view.commsDown) ui.minimap.draw(view, renderer.time);
+        }
       }
     }
     requestAnimationFrame(frame);
@@ -1125,7 +1127,7 @@
     // Связь
     if (sab === 'comms') {
       const pt = ship.sabotagePoints.comms;
-      if (Math.hypot(pt.x - me.x, pt.y - me.y) < 60) return { type: 'comms', label: 'Восстановить связь', x: pt.x, y: pt.y };
+      if (Math.hypot(pt.x - me.x, pt.y - me.y) < 60) return { type: 'comms', label: 'Починить связь', x: pt.x, y: pt.y };
     }
     // Кислород
     if (sab === 'o2') {
@@ -1213,11 +1215,11 @@
             },
           });
         } else if (ctx.type === 'comms') {
-          const mg = VP.minigames.createLights(U.makeRng((Math.random() * 1e9) | 0));
+          const mg = VP.minigames.createWires(U.makeRng((Math.random() * 1e9) | 0));
           ui.openTask({
-            title: 'Терминал связи', hint: mg.hint, kicker: 'САБОТАЖ · СВЯЗЬ', mg,
+            title: 'Панель связи', hint: mg.hint, kicker: 'САБОТАЖ · СВЯЗЬ', mg,
             onSolved: () => {
-              if (S.mode === 'online') VP.net.send({ type: 'action', action: { type: 'fixComms', solved: true } });
+              if (S.mode === 'online') VP.net.send({ type: 'action', action: { type: 'fixComms' } });
               else localAction({ type: 'fixComms' });
             },
           });
