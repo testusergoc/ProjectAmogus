@@ -517,6 +517,7 @@
   /** Удержание реакторной панели: p держит панель index. */
   function setReactorPad(match, p, index, holding) {
     if (match.sabotage.active !== 'reactor' || !p.alive) return;
+    if (index !== 0 && index !== 1) return;
     const pad = ship.reactorPads[index];
     const near = Math.hypot(pad.x - p.body.x, pad.y - p.body.y) < 60;
     match.sabotage.pads[index] = !!(holding && near);
