@@ -301,6 +301,7 @@ function tickRoom(room) {
         roundTimer: Math.round(match.roundTimer * 10) / 10,
         tasksDone: M.countTasksDone(match),
         tasksTotal: M.countTasksTotal(match),
+        result: match.result ? { winner: match.result.winner, reason: match.result.reason } : null,
         players: match.players.map((p) => VP.serialize.serializePlayer(p, match, viewer, showAll)),
         sabotage: serializeSabotage(match),
         meeting: serializeMeeting(match, c.id),
@@ -608,5 +609,5 @@ function stats() {
 
 module.exports = {
   onConnection, stats, rooms,
-  _test: { startRoom, handleMessage, handleEvent, filterEventsFor, finishRound },
+  _test: { startRoom, tickRoom, handleMessage, handleEvent, filterEventsFor, finishRound },
 };

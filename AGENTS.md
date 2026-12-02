@@ -43,6 +43,7 @@ node tools/forgeforge.js --providers # доступные LLM-провайдер
 - Имена игроков очищаются на сервере (`cleanName`) и экранируются при выводе в HTML; не вставлять `p.name` в `innerHTML` без `escapeHtml`.
 - Meeting-снапшот содержит `youId` и `youAlive`; HUD восстанавливает `myVote` и не даёт мёртвому голосовать/писать в чат собрания.
 - `buildSnapshot` отдаёт `result` (`winner`/`reason`); экран итогов без `gameOver` восстанавливается по нему, а `reveal` уходит до `gameOver`.
+- `tickRoom` в `server/rooms.js` тоже кладёт `result` в живой снапшот; иначе `showEndFromSnap` не сработает.
 - Победа по заданиям считается только по живым членам экипажа: `countTasksDone`/`countTasksTotal` не учитывают мёртвых и саботажников.
 - Лимит саботажников один для настроек и `startRoom` (`maxImpostors`); при изменении ботов существующий выбор пересчитывается.
 - `completeTask` проверяет `STATE.PLAY` и дистанцию в ядре; сервер использует тот же радиус и отправляет `taskAccepted` только при `res.ok`.
