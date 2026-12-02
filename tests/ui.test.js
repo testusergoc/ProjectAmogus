@@ -244,3 +244,23 @@ test('клиент: showEnd использует роли из reveal', { skip: 
   assert.strictEqual(chips.length, 1);
   assert.ok(chips[0].classList.contains('impostor'), 'роль саботажника взята из reveal');
 });
+
+test('клиент: кнопка «Играть снова» активна хосту и заблокирована гостю', { skip: !JSDOM && 'jsdom не установлен' }, (t) => {
+  const { window } = bootClient(t);
+  const ui = window.VP.game.ui;
+  const doc = window.document;
+
+  const base = {
+    win: true, title: 'ПОБЕДА', desc: '—',
+    players: [{ id: 'me', name: 'Я', colorId: 'red', role: 'crew', alive: true }],
+    stats: { 'Заданий': '6/6' },
+  };
+
+  ui.showEnd(Object.assign({}, base, { canAgain: true }));
+  assert.strictEqual(doc.getElementById('btnAgain').disabled, false, 'хост может начать заново');
+  assert.match(doc.getElementById('btnAgain').textContent, /ИГРАТЬ/);
+
+  ui.showEnd(Object.assign({}, base, { canAgain: false }));
+  assert.strictEqual(doc.getElementById('btnAgain').disabled, true, 'гость ждёт хоста');
+  assert.match(doc.getElementById('btnAgain').textContent, /ЖДЁМ ХОСТА/);
+});
