@@ -1021,7 +1021,13 @@
     const remaining = p.tasks.filter((t) => !t.done);
     if (!task || task.done) {
       if (remaining.length === 0) { botIdleWalk(match, p, dt); return; }
-      task = ai.task = remaining[0];
+      // Выбираем ближайшую оставшуюся задачу, а не первую по списку.
+      let best = remaining[0], bestD = Infinity;
+      for (const t of remaining) {
+        const d = Math.hypot(t.x - p.body.x, t.y - p.body.y);
+        if (d < bestD) { bestD = d; best = t; }
+      }
+      task = ai.task = best;
       ai.taskDoneAt = 0;
       ai.repathAt = 0;
     }

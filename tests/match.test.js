@@ -83,7 +83,12 @@ test('убийство на расстоянии невозможно', () => {
   const imp = m.players.find((p) => p.isImpostor);
   const victim = m.players.find((p) => !p.isImpostor);
   imp.killReadyAt = 0;
-  victim.body.x = imp.body.x + 400;
+  // Убираем всех членов экипажа подальше, чтобы убийство было невозможно.
+  for (const p of m.players) {
+    if (p === imp || p.isImpostor) continue;
+    p.body.x = imp.body.x + 400;
+    p.body.y = imp.body.y + 400;
+  }
   const res = M.action(m, imp.id, { type: 'kill' });
   assert.strictEqual(res.ok, false);
 });
