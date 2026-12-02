@@ -90,10 +90,11 @@ src/game/data.js          цвета, роли, баланс
 src/game/minigames.js     мини-игры (чистая логика)
 src/game/match.js         ядро матча без DOM + ИИ-боты
 src/game/serialize.js     снапшоты для сети
+src/game/rank.js          ранги, опыт, скины (без DOM)
 public/                   клиент: Canvas-рендер, HUD, звук, ввод, сеть
 server/                   HTTP + свой WebSocket + комнаты
 tools/forge*/             ИИ-агенты: панель, CLI, песочница, провайдеры
-tests/                    180 тестов на node:test
+tests/                    204 тестов на node:test
 .github/workflows/ci.yml  синтаксис + тесты + smoke-тест фабрики
 ```
 

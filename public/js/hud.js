@@ -43,6 +43,7 @@
       this.task = null;
       this.meetingData = null;
       this.voteTarget = null;
+      this.skinId = 'plain';
       this.role = 'crew';
       this.myTasksProgress = root.__vp_tasksProgress || null;
       this.bindMenus();
@@ -92,6 +93,14 @@
         this.name = e.target.value.slice(0, 14);
         this.cb.onNameChange && this.cb.onNameChange(this.name);
       });
+      $('skinRow').addEventListener('click', (e) => {
+        const b = e.target.closest ? e.target.closest('.skin-dot') : null;
+        if (!b) return;
+        VP.audio.play('click');
+        if (b.classList.contains('locked')) return;
+        this.setSkin(b.dataset.skin);
+        this.cb.onSkinChange && this.cb.onSkinChange(b.dataset.skin);
+      });
       click('helpClose', () => this.closeHelp());
       $('helpModal').addEventListener('click', (e) => { if (e.target.id === 'helpModal') this.closeHelp(); });
     }
@@ -129,11 +138,62 @@
       this.updateAvatar();
     }
 
+    /* ================= ПРОФИЛЬ И РАНГ ================= */
+    /**
+     * Рисует блок прогресса. Принимает уже посчитанные числа, поэтому
+     * UI не знает, откуда они: localStorage, сервер или тест.
+     */
+    setRank(info) {
+      if (!info) return;
+      const prog = info.progress || { level: 1, into: 0, need: 120, pct: 0 };
+      $('rankLevel').textContent = 'УР. ' + prog.level;
+      $('rankName').textContent = info.rankName || '';
+      $('rankXp').textContent = prog.need > 0
+        ? U.formatNumber(prog.into) + ' / ' + U.formatNumber(prog.need)
+        : 'МАКС';
+      $('rankFill').style.width = Math.round(prog.pct * 100) + '%';
+      const foot = [];
+      foot.push((info.games || 0) + ' матчей');
+      foot.push((info.wins || 0) + ' побед');
+      if (info.lastGain) foot.push('+' + info.lastGain + ' за последний');
+      $('rankFoot').textContent = foot.join(' · ');
+      this.renderSkins(info.skins || [], info.level || prog.level, info.skin);
+    }
+
+    renderSkins(skins, level, activeId) {
+      const row = $('skinRow');
+      if (!row) return;
+      row.innerHTML = '';
+      for (const sk of skins) {
+        const locked = sk.level > level;
+        const b = el('button', 'skin-dot' + (locked ? ' locked' : '') + (sk.id === activeId ? ' active' : ''));
+        b.dataset.skin = sk.id;
+        b.title = locked ? sk.name + ' · откроется на ' + sk.level + ' уровне' : sk.name;
+        if (locked) b.dataset.level = String(sk.level);
+        b.textContent = sk.icon || '▪';
+        row.appendChild(b);
+      }
+    }
+
+    setSkin(id) {
+      this.skinId = id;
+      const row = $('skinRow');
+      if (!row) return;
+      for (const b of row.children) b.classList.toggle('active', b.dataset.skin === id);
+      this.updateAvatar();
+    }
+
+    hatIndex() {
+      const f = VP.rank && VP.rank.findSkin;
+      const sk = f ? f(this.skinId) : null;
+      return sk ? sk.hat : 0;
+    }
+
     updateAvatar() {
       const c = this.colors.find((x) => x.id === this.colorId) || this.colors[0];
       const host = $('avatarPreview');
       host.innerHTML = '';
-      host.appendChild(crewCanvas(106, 126, c, { hat: 1 }));
+      host.appendChild(crewCanvas(106, 126, c, { hat: this.hatIndex() }));
     }
 
     drawMenuStars() {
@@ -1283,6 +1343,15 @@
       }
       const st = $('endStats');
       st.innerHTML = '';
+      // Опыт: строка «+N XP · уровень». Живёт внутри блока статистики,
+      // который очищается при каждом показе, — дублей не будет.
+      if (info.gain) {
+        const g = info.gain;
+        const up = g.levelAfter > g.levelBefore ? ' · новый уровень!' : '';
+        const xp = el('div', 'end-xp');
+        xp.innerHTML = '<b>+' + g.score.total + ' XP</b> · уровень ' + g.levelAfter + up;
+        st.appendChild(xp);
+      }
       const stats = info.stats || {};
       for (const [label, value] of Object.entries(stats)) {
         st.appendChild(el('div', null, `<b>${escapeHtml(String(value))}</b>${escapeHtml(label)}`));

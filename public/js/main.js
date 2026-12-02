@@ -55,6 +55,7 @@
     soundsEnabled: true,
     resumeToken: null,
     reconnecting: false,
+    profile: null,       // прогресс игрока (ранги, скины) — см. VP.rank
   };
 
   const renderer = new VP.render.Renderer(document.getElementById('game'));
@@ -130,6 +131,15 @@
         ui.showScreen('lobby');
       } else startLocal();
     },
+    onSkinChange: (id) => {
+      if (!S.profile) return;
+      const lvl = VP.rank.levelForXp(S.profile.xp);
+      const allowed = VP.rank.skinsForLevel(lvl).some((sk) => sk.id === id);
+      if (!allowed) return;
+      S.profile = Object.assign({}, S.profile, { skin: id });
+      saveProfile();
+      ui.setSkin(id);
+    },
     onToMenu: () => {
       S.mode = null;
       S.gameActive = false;
@@ -141,19 +151,62 @@
    *  Профиль
    * ========================================================= */
   function loadProfile() {
-    try {
-      const raw = localStorage.getItem('vp_profile');
-      if (raw) {
-        const p = JSON.parse(raw);
-        S.myName = p.name || 'Игрок';
-        S.myColorId = p.colorId || null;
-      }
-    } catch (e) { /* ignore */ }
+    let raw = null;
+    try { raw = JSON.parse(localStorage.getItem('vp_profile') || 'null'); } catch (e) { raw = null; }
+    // sanitizeProfile переживает что угодно: битый JSON, массив, NaN в очках.
+    S.profile = VP.rank.sanitizeProfile(raw);
+    S.myName = S.profile.name;
+    S.myColorId = S.profile.colorId;
     if (!S.myColorId) S.myColorId = VP.data.COLORS[Math.floor(Math.random() * VP.data.COLORS.length)].id;
     ui.setProfile(S.myName, S.myColorId);
+    ui.setSkin(S.profile.skin);
+    refreshRank();
   }
   function saveProfile() {
-    try { localStorage.setItem('vp_profile', JSON.stringify({ name: S.myName, colorId: S.myColorId })); } catch (e) { /* ignore */ }
+    if (S.profile) {
+      S.profile = Object.assign({}, S.profile, { name: S.myName, colorId: S.myColorId });
+    }
+    const data = S.profile
+      ? S.profile
+      : { name: S.myName, colorId: S.myColorId };
+    try { localStorage.setItem('vp_profile', JSON.stringify(data)); } catch (e) { /* ignore */ }
+  }
+
+  /** Краткий прогресс для сервера: очки, игры, победы, скин. */
+  function rankForServer() {
+    if (!S.profile) return null;
+    return { xp: S.profile.xp, games: S.profile.games, wins: S.profile.wins, skin: S.profile.skin };
+  }
+
+  /** Пересчитывает блок ранга в меню из текущего профиля. */
+  function refreshRank() {
+    if (!S.profile) return;
+    const prog = VP.rank.levelProgress(S.profile.xp);
+    ui.setRank({
+      level: prog.level,
+      progress: prog,
+      rankName: VP.rank.rankName(prog.level),
+      games: S.profile.games,
+      wins: S.profile.wins,
+      lastGain: S.profile.lastGain,
+      skin: S.profile.skin,
+      skins: VP.rank.SKINS,
+    });
+  }
+
+  /**
+   * Начисляет очки за матч. Вызывается один раз на итог: повторный показ
+   * экрана (например, по снапшоту после обрыва) не должен давать очки дважды.
+   */
+  function awardMatch(match, playerId) {
+    if (!match || !S.profile) return null;
+    const stats = VP.rank.statsFromMatch(match, playerId);
+    if (!stats) return null;
+    const res = VP.rank.applyMatch(S.profile, stats);
+    S.profile = res.profile;
+    saveProfile();
+    refreshRank();
+    return res;
   }
 
   /* =========================================================
@@ -242,7 +295,7 @@
     }
     net.on('connected', () => {
       ui.setConnStatus('● онлайн: соединение активно', 'ok');
-      net.setProfile(S.myName, S.myColorId);
+      net.setProfile(S.myName, S.myColorId, rankForServer());
       if (S.reconnecting) {
         if (S.resumeToken) net.send({ type: 'resume', token: S.resumeToken });
         else resetOnline();
@@ -262,7 +315,16 @@
       ui.setConnStatus('● нет связи с сервером. Доступна локальная игра.', 'bad');
       if (S.reconnecting) resetOnline();
     });
-    net.on('session', (m) => { S.resumeToken = m.token || S.resumeToken; });
+    net.on('session', (m) => {
+      S.resumeToken = m.token || S.resumeToken;
+      // Сервер — источник правды по очкам (он их провалидировал).
+      // Берём максимум из локального и серверного: прогресс не откатывается.
+      if (S.profile && Number.isFinite(m.xp) && m.xp > S.profile.xp) {
+        S.profile = Object.assign({}, S.profile, { xp: m.xp });
+        saveProfile();
+        refreshRank();
+      }
+    });
     net.on('resumed', () => {
       S.reconnecting = false;
       ui.setConnStatus('● онлайн: соединение активно', 'ok');
@@ -272,7 +334,7 @@
       ui.toast('Не удалось вернуться в комнату. Войдите заново.', 'bad', 4200);
       resetOnline();
     });
-    net.on('hello', () => net.setProfile(S.myName, S.myColorId));
+    net.on('hello', () => net.setProfile(S.myName, S.myColorId, rankForServer()));
     net.on('profile', (m) => {
       S.youId = m.id;
       if (m.name) { S.myName = m.name; }
@@ -698,8 +760,12 @@
       majority: 'Саботажников стало больше экипажа. Судьба корабля решена.',
     };
     const reason = ev.reason || '';
+    // Очки начисляются здесь же: экран итогов в локальной игре
+    // показывается ровно один раз (флаг endShownReal).
+    const gain = awardMatch(match, 'me');
     ui.showEnd({
       win,
+      gain,
       title: (win ? 'ПОБЕДА · ' : 'ПОРАЖЕНИЕ · ') + (titles[reason] || 'Конец раунда'),
       desc: descs[reason] || 'Раунд завершён.',
       players: match.players.map((p) => ({ id: p.id, name: p.name, colorId: p.colorId, role: p.isImpostor ? 'impostor' : 'crew', alive: p.alive })),
@@ -739,6 +805,17 @@
       majority: 'Саботажников стало больше экипажа.',
     };
     const reason = ev.reason || '';
+    // Сервер присылает статистику каждого игрока в том же событии:
+    // клиент не может восстановить её из снапшота (там нет чужих заданий).
+    let gain = null;
+    const stats = ev.rank && S.youId ? ev.rank[S.youId] : null;
+    if (stats && S.profile) {
+      const res = VP.rank.applyMatch(S.profile, stats);
+      S.profile = res.profile;
+      saveProfile();
+      refreshRank();
+      gain = res;
+    }
     const revealed = ev.reveal && Array.isArray(ev.reveal.players) ? ev.reveal.players : null;
     const players = (revealed || (S.snap && S.snap.players) || []).map((p) => ({
       id: p.id, name: p.name, colorId: p.colorId, role: p.role, alive: p.alive,
@@ -749,6 +826,7 @@
       desc: ev.fallback
         ? 'Связь с сервером прервалась до финального сигнала — итог восстановлен по снапшоту.'
         : (descs[reason] || 'Раунд завершён.'),
+      gain,
       players,
       stats: {
         'Заданий': ((S.snap && S.snap.tasksDone) || 0) + '/' + ((S.snap && S.snap.tasksTotal) || 0),
@@ -1436,6 +1514,9 @@
   /* Небольшой хук для отладки и автотестов (не влияет на игру). */
   VP.game = {
     get state() { return S; },
+    refreshRank, awardMatch, rankForServer,
+    // Для тестов: перечитать профиль из localStorage, как при старте.
+    loadProfileForTest: () => loadProfile(),
     startLocal, localAction, handleHudAction, buildView, computeCanDo, openTaskByPoint,
     showEnd, showEndFromSnap, renderer, ui, startReactorHold,
     // Для тестов: один кадр игрового цикла без requestAnimationFrame.

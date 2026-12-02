@@ -766,3 +766,67 @@ test('аудит: частые действия выше лимита приво
   assert.strictEqual(closed, true, 'сокет закрыт');
   assert.ok(rooms.stats().audit.kicked >= before + 1, 'кик попал в метрику');
 });
+
+/* ============================================================
+ *  Ранги: прогресс игрока на сервере (issue #99).
+ * ============================================================ */
+
+test('ранги: hello принимает прогресс и отвечает уровнем', () => {
+  const client = fakeClient('u-rank', 'Игрок');
+  T.handleMessage(client, { type: 'hello', name: 'Игрок', colorId: 'red', rank: { xp: 500, games: 7, wins: 3, skin: 'cap' } });
+  const prof = client.msgs.find((m) => m.type === 'profile');
+  assert.ok(prof, 'профиль пришёл');
+  assert.strictEqual(prof.xp, 500);
+  assert.strictEqual(prof.games, 7);
+  assert.strictEqual(prof.wins, 3);
+  assert.strictEqual(prof.level, globalThis.VP.rank.levelForXp(500));
+  assert.ok(prof.rankName, 'название ранга есть');
+});
+
+test('ранги: подделанный прогресс не проходит валидацию', () => {
+  const client = fakeClient('u-cheat', 'Хитрец');
+  T.handleMessage(client, {
+    type: 'hello', name: 'Хитрец', colorId: 'red',
+    rank: { xp: -999, games: 'много', wins: NaN, skin: 'crest' },
+  });
+  const prof = client.msgs.find((m) => m.type === 'profile');
+  assert.strictEqual(prof.xp, 0, 'отрицательные очки обнулены');
+  assert.strictEqual(prof.games, 0, 'мусорные игры обнулены');
+  assert.strictEqual(prof.skin, 'plain', 'недоступный скин снят');
+});
+
+test('ранги: gameOver присылает статистику для начисления очков', () => {
+  const client = fakeClient('u1', 'Хост');
+  const room = makeRoom([client]);
+  client.room = room;
+  T.startRoom(room);
+  if (room.tickHandle) clearInterval(room.tickHandle);
+  const match = room.match;
+  const human = match.players.find((p) => p.id === client.id);
+  human.stats.tasksDone = 5;
+
+  const out = [];
+  T.handleEvent(room, match, { type: 'gameOver', winner: 'crew', reason: 'tasks' }, out);
+  const over = out.find((m) => m.type === 'gameOver');
+  assert.ok(over, 'событие gameOver сформировано');
+  assert.ok(over.rank && over.rank[client.id], 'статистика для игрока есть');
+  assert.strictEqual(over.rank[client.id].tasks, 5);
+  for (const id of Object.keys(over.rank)) {
+    assert.ok(Number.isFinite(over.rank[id].won), 'поле won числовое');
+  }
+});
+
+test('ранги: session возвращает уровень после переподключения', () => {
+  const client = fakeClient('u-sess', 'Игрок');
+  // Прогресс приходит раньше, чем игрок входит в комнату.
+  T.handleMessage(client, { type: 'hello', name: 'Игрок', colorId: 'red', rank: { xp: 120, skin: 'antenna' } });
+  client.msgs.length = 0;
+  T.handleMessage(client, { type: 'create', name: 'Ранг-тест' });
+  const list = client.msgs.filter((m) => m.type === 'session');
+  assert.ok(list.length >= 1, 'сообщение сессии пришло при входе в комнату');
+  const s = list[list.length - 1];
+  assert.strictEqual(s.level, globalThis.VP.rank.levelForXp(120));
+  assert.strictEqual(s.xp, 120);
+  assert.strictEqual(s.skin, 'antenna');
+  T.handleMessage(client, { type: 'leave' });
+});

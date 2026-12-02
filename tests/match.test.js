@@ -10,6 +10,7 @@ require(path.join(SRC, 'game', 'data.js'));
 require(path.join(SRC, 'game', 'minigames.js'));
 require(path.join(SRC, 'game', 'match.js'));
 require(path.join(SRC, 'game', 'serialize.js'));
+require(path.join(SRC, 'game', 'rank.js'));
 const VP = globalThis.VP;
 const M = VP.match;
 VP.nav.build();
@@ -1253,4 +1254,31 @@ test('саботаж связи: в списке саботажей есть о�
   assert.ok(def, 'тип comms объявлен');
   assert.strictEqual(def.requiresTwo, false);
   assert.ok(def.time >= 15 && def.time <= 40, 'таймер в разумных пределах: ' + def.time);
+});
+
+/**
+ * Итоговый прогон прогрессии: полный матч ботов, итог игрока и профиль.
+ * Ловит связку «матч → статистика → очки → уровень» на живом матче.
+ */
+test('ранги: матч ботов даёт игроку очки и уровень', () => {
+  const m = makeMatch({ seed: 131, bots: 7, impostors: 1 });
+  M.beginRound(m);
+  m.state = M.STATE.PLAY;
+  // Ускоряем конец: экипаж добивает задания.
+  for (const p of m.players) {
+    if (p.isImpostor) continue;
+    for (const t of p.tasks) t.done = true;
+  }
+  M.tick(m, M.DT, {});
+  assert.strictEqual(m.state, M.STATE.END, 'матч закончился');
+  assert.strictEqual(m.result.winner, 'crew');
+
+  const me = m.players.find((p) => p.id === 'me');
+  const stats = VP.rank.statsFromMatch(m, me.id);
+  assert.ok(stats, 'статистика игрока есть');
+  const res = VP.rank.applyMatch(VP.rank.defaultProfile(), stats);
+  assert.ok(res.score.total > 0, 'очки начислены: ' + res.score.total);
+  assert.strictEqual(res.profile.games, 1);
+  assert.strictEqual(res.profile.xp, res.score.total);
+  assert.strictEqual(res.profile.wins, stats.won);
 });

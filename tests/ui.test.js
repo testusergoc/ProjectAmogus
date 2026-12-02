@@ -25,7 +25,7 @@ try {
 
 const FILES = [
   'src/core/util.js', 'src/world/ship.js', 'src/world/nav.js', 'src/game/data.js',
-  'src/game/minigames.js', 'src/game/match.js', 'src/game/serialize.js',
+  'src/game/minigames.js', 'src/game/match.js', 'src/game/serialize.js', 'src/game/rank.js',
   'public/js/net.js', 'public/js/audio.js', 'public/js/render.js',
   'public/js/hud.js', 'public/js/input.js', 'public/js/main.js',
 ];
@@ -673,4 +673,101 @@ test('клиент: сбой связи гасит мини-карту до ре
   assert.strictEqual(g.buildView().showTasks, true, 'список задач вернулся');
   g.ui.setCommsDown(false);
   assert.ok(!wrap.classList.contains('comms-down'), 'мини-карта вернулась');
+});
+
+/* ============================================================
+ *  Профиль и ранги в меню (issue #99).
+ * ============================================================ */
+
+test('клиент: блок ранга показывает уровень, опыт и скины', { skip: !JSDOM && 'jsdom не установлен' }, (t) => {
+  const { window, errors } = bootClient(t);
+  assert.deepStrictEqual(errors, []);
+  const ui = window.VP.game.ui;
+  const R = window.VP.rank;
+  const doc = window.document;
+
+  ui.setRank({
+    level: 5,
+    progress: R.levelProgress(R.xpToReach(5) + 40),
+    rankName: 'ШТУРМАН',
+    games: 12, wins: 6, lastGain: 91,
+    skin: 'cap',
+    skins: R.SKINS,
+  });
+
+  assert.strictEqual(doc.getElementById('rankLevel').textContent, 'УР. 5');
+  assert.strictEqual(doc.getElementById('rankName').textContent, 'ШТУРМАН');
+  assert.match(doc.getElementById('rankXp').textContent, /40 \//, 'внутри уровня 40 очков');
+  // Уровень 5 требует 120+200+280+360 = 960 очков, следующий шаг 440.
+  const prog = R.levelProgress(R.xpToReach(5) + 40);
+  assert.strictEqual(doc.getElementById('rankFill').style.width, Math.round(prog.pct * 100) + '%', 'полоса совпадает с прогрессом');
+  assert.ok(prog.pct > 0.05 && prog.pct < 0.15, 'внутри пятого уровня немного: ' + prog.pct);
+  assert.match(doc.getElementById('rankFoot').textContent, /12 матчей/, 'счётчик матчей');
+  assert.match(doc.getElementById('rankFoot').textContent, /\+91/, 'прирост за матч');
+
+  const dots = [...doc.getElementById('skinRow').children];
+  assert.strictEqual(dots.length, R.SKINS.length, 'все скины в списке');
+  const cap = dots.find((d) => d.dataset.skin === 'cap');
+  const crest = dots.find((d) => d.dataset.skin === 'crest');
+  assert.ok(cap && cap.classList.contains('active'), 'надетый скин выделен');
+  assert.ok(crest && crest.classList.contains('locked'), 'гребень ещё закрыт');
+  assert.strictEqual(crest.dataset.level, '9', 'видно, с какого уровня откроется');
+});
+
+test('клиент: закрытый скин нельзя надеть кликом', { skip: !JSDOM && 'jsdom не установлен' }, (t) => {
+  const { window, errors } = bootClient(t);
+  assert.deepStrictEqual(errors, []);
+  const ui = window.VP.game.ui;
+  const R = window.VP.rank;
+  const changed = [];
+  ui.cb.onSkinChange = (id) => changed.push(id);
+  ui.setRank({ level: 2, progress: R.levelProgress(0), rankName: 'СТАЖЁР', skin: 'plain', skins: R.SKINS });
+
+  const doc = window.document;
+  const locked = [...doc.getElementById('skinRow').children].find((d) => d.dataset.skin === 'crest');
+  locked.click();
+  assert.deepStrictEqual(changed, [], 'закрытый скин не выбирается');
+  assert.ok(!ui.skinId || ui.skinId !== 'crest', 'скин не сменился');
+
+  const open = [...doc.getElementById('skinRow').children].find((d) => d.dataset.skin === 'antenna');
+  open.click();
+  assert.deepStrictEqual(changed, ['antenna'], 'открытый скин выбирается');
+  assert.strictEqual(ui.hatIndex(), R.findSkin('antenna').hat, 'аватар использует шапку скина');
+});
+
+test('клиент: сохранённый профиль поднимается при старте', { skip: !JSDOM && 'jsdom не установлен' }, (t) => {
+  const { window, errors } = bootClient(t);
+  assert.deepStrictEqual(errors, []);
+  const game = window.VP.game;
+  const R = window.VP.rank;
+  // Кладём профиль в localStorage и прогоняем загрузку, как при старте.
+  window.localStorage.setItem('vp_profile', JSON.stringify({
+    name: 'Тест', colorId: 'cyan', xp: 1500, games: 11, wins: 6, skin: 'cap',
+  }));
+  game.state.profile = null;
+  game.refreshRank(); // без профиля — не падает и ничего не рисует
+  game.loadProfileForTest();
+  assert.strictEqual(game.state.profile.xp, 1500, 'очки из localStorage');
+  assert.strictEqual(game.state.profile.skin, 'cap', 'надетый скин восстановлен');
+  const doc = window.document;
+  assert.strictEqual(doc.getElementById('rankLevel').textContent, 'УР. ' + R.levelForXp(1500));
+  assert.match(doc.getElementById('rankFoot').textContent, /11 матчей/);
+  const cap = [...doc.getElementById('skinRow').children].find((b) => b.dataset.skin === 'cap');
+  assert.ok(cap.classList.contains('active'), 'шапка отмечена как надетый скин');
+});
+
+test('клиент: NaN в профиле не ломает меню', { skip: !JSDOM && 'jsdom не установлен' }, (t) => {
+  const { window, errors } = bootClient(t);
+  assert.deepStrictEqual(errors, []);
+  const game = window.VP.game;
+  assert.ok(game && typeof game.refreshRank === 'function', 'refreshRank доступен для теста');
+
+  // Профиль из мусора: sanitizeProfile должен дать чистые числа.
+  const p = window.VP.rank.sanitizeProfile({ xp: NaN, games: -5, wins: 'много', skin: 'нет' });
+  game.state.profile = p;
+  game.refreshRank();
+  const doc = window.document;
+  assert.match(doc.getElementById('rankLevel').textContent, /УР\. 1/, 'первый уровень');
+  assert.match(doc.getElementById('rankFoot').textContent, /0 матчей/, 'нули, а не NaN');
+  assert.strictEqual(doc.getElementById('rankXp').textContent.indexOf('NaN'), -1, 'в опыте нет NaN');
 });
