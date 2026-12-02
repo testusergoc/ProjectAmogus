@@ -280,6 +280,15 @@ function startRoom(room) {
       }));
     }
   }
+  // createMatch уже выдал инженера, но роли пересобраны вручную выше.
+  // Без повторной выдачи онлайн-игра оставалась без инженера.
+  match.engineerIds = [];
+  const crewPool = match.players.filter((p) => !p.isImpostor);
+  if (crewPool.length >= 3 && !room.settings.noEngineer) {
+    const eng = crewPool[0];
+    eng.role = VP.data.ROLE.ENGINEER;
+    match.engineerIds = [eng.id];
+  }
   match.stats.tasksTotal = M.countTasksTotal(match);
   match.humanIds = room.clients.map((c) => c.id);
   room.match = match;
@@ -681,9 +690,10 @@ function handleAction(client, msg) {
       M.action(match, client.id, act);
       break;
     case 'fixLights': {
-      // Валидация: только у электрощита и только с решённой мини-игрой.
+      // Валидация: обычный член экипажа — только у электрощита, инженер — издалека.
       const pt = VP.ship.sabotagePoints.lights;
-      if (Math.hypot(pt.x - p.body.x, pt.y - p.body.y) >= 70 || !act.solved) {
+      const far = Math.hypot(pt.x - p.body.x, pt.y - p.body.y) >= 70;
+      if ((!M.isEngineer(p) && far) || !act.solved) {
         send(client, { type: 'actionFailed', action: act.type, reason: msg.reasonSeq });
         break;
       }
