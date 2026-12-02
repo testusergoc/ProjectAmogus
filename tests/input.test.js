@@ -59,3 +59,28 @@ test('джойстик: отпускание возвращает нулевой
   assert.strictEqual(v.mx, 0);
   assert.strictEqual(v.my, 0);
 });
+
+test('клавиатура: одно нажатие не дублируется в очереди', { skip: SKIP }, (t) => {
+  const { w, input } = boot(t);
+  const fire = (type, code, repeat) => w.dispatchEvent(new w.KeyboardEvent(type, { code, repeat: !!repeat, bubbles: true }));
+  fire('keydown', 'KeyE');
+  const first = Array.from(input.consumePresses());
+  assert.deepStrictEqual(first, ['KeyE'], 'ровно одно нажатие: ' + JSON.stringify(first));
+
+  // Автоповтор удерживаемой клавиши не должен порождать новые нажатия.
+  fire('keydown', 'KeyE', true);
+  fire('keydown', 'KeyE', true);
+  assert.strictEqual(Array.from(input.consumePresses()).length, 0, 'автоповтор не ставит нажатий');
+  fire('keyup', 'KeyE');
+  fire('keydown', 'KeyE');
+  assert.deepStrictEqual(Array.from(input.consumePresses()), ['KeyE'], 'новое физическое нажатие снова работает');
+});
+
+test('consumePress забирает одно конкретное нажатие', { skip: SKIP }, (t) => {
+  const { w, input } = boot(t);
+  const fire = (code) => w.dispatchEvent(new w.KeyboardEvent('keydown', { code, bubbles: true }));
+  fire('KeyE'); fire('KeyM');
+  assert.strictEqual(input.consumePress('KeyE'), true, 'нажатие найдено');
+  assert.strictEqual(input.consumePress('KeyE'), false, 'повторно не забирается');
+  assert.deepStrictEqual(Array.from(input.consumePresses()), ['KeyM'], 'остальные нажатия не тронуты');
+});

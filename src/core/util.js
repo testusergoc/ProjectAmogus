@@ -149,10 +149,23 @@
     };
   }
 
+  /** Форматирование числа с разделителями тысяч: 12345 -> «12 345». */
+  function formatNumber(n) {
+    const value = Math.round(Number(n) || 0);
+    const sign = value < 0 ? '−' : '';
+    const digits = Math.abs(value).toString();
+    let out = '';
+    for (let i = 0; i < digits.length; i++) {
+      if (i > 0 && (digits.length - i) % 3 === 0) out += ' ';
+      out += digits[i];
+    }
+    return sign + out;
+  }
+
   VP.util = {
     TAU, clamp, lerp, invLerp, smoothstep, easeOutCubic, easeInCubic, easeInOutQuad,
     dist, dist2, angleDiff, angleLerp, makeRng, hashString, makeNoise2D,
     rectContains, rectsOverlap, ellipseContains, segmentIntersectsRect,
-    makeRoomCode, isValidRoomCode, formatTime, makeSmoother, CODE_ALPHABET,
+    makeRoomCode, isValidRoomCode, formatTime, formatNumber, makeSmoother, CODE_ALPHABET,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

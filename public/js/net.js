@@ -59,7 +59,9 @@
         // Пока таймер тикал, пользователь мог уйти в меню.
         if (manualClose) return;
         connect();
-      }, Math.min(6000, 600 * reconnectAttempts));
+        // Квадратичный backoff: при падении сервера 20 клиентов не должны
+        // долбить его каждые 600 мс — 0.6 → 2.4 → 5.4 → 8 с.
+      }, Math.min(8000, 600 * reconnectAttempts * reconnectAttempts));
     };
     socket.onerror = () => { /* onclose обработает */ };
   }

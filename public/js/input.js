@@ -20,18 +20,11 @@
   function onKey(e, down) {
     const code = e.code;
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].indexOf(code) >= 0) e.preventDefault();
-    if (down && !keys[code]) pressOnce.push(code);
+    // Один физический keydown — одно нажатие. Раньше спецклавиши попадали в
+    // очередь дважды (общий push + отдельная строка на каждую), и действие
+    // срабатывало повторно; автоповтор клавиатуры давал третье нажатие.
+    if (down && !keys[code] && !e.repeat) pressOnce.push(code);
     keys[code] = down;
-    if (code === 'Escape' && down) pressOnce.push('Escape');
-    if (code === 'Tab' && down) pressOnce.push('Tab');
-    if (code === 'KeyE' && down) pressOnce.push('KeyE');
-    if (code === 'KeyQ' && down) pressOnce.push('KeyQ');
-    if (code === 'KeyR' && down) pressOnce.push('KeyR');
-    if (code === 'KeyM' && down) pressOnce.push('KeyM');
-    if (code === 'Digit1' && down) pressOnce.push('Digit1');
-    if (code === 'Digit2' && down) pressOnce.push('Digit2');
-    if (code === 'Digit3' && down) pressOnce.push('Digit3');
-    if (code === 'KeyS' && down && !e.repeat) pressOnce.push('KeyS');
   }
 
   root.addEventListener('keydown', (e) => { if (e.target && /input|textarea/i.test(e.target.tagName)) return; onKey(e, true); }, { passive: false });
@@ -60,6 +53,13 @@
 
   function isDown(code) { return !!keys[code]; }
   function consumePresses() { const p = pressOnce.slice(); pressOnce.length = 0; return p; }
+  /** Забрать одно конкретное нажатие (не трогая остальные). */
+  function consumePress(code) {
+    const i = pressOnce.indexOf(code);
+    if (i < 0) return false;
+    pressOnce.splice(i, 1);
+    return true;
+  }
 
   function setAim(x, y) { aim.x = x; aim.y = y; aim.active = true; }
 
@@ -125,7 +125,7 @@
   root.addEventListener('mousemove', (e) => { setAim(e.clientX, e.clientY); });
 
   VP.input = {
-    getVector, isDown, consumePresses, setEnabled, setAim, setUiScale,
+    getVector, isDown, consumePresses, consumePress, setEnabled, setAim, setUiScale,
     get aim() { return aim; },
     get joystick() { return joy; },
   };

@@ -95,3 +95,12 @@ test('WsConnection не смешивает новый data-фрейм с нез�
   socket.emit('data', frame(0x1, 'second', { fin: true }));
   assert.strictEqual(conn.closed, true);
 });
+test('WsConnection не копит бесконечное число фрагментов', () => {
+  const { socket, conn } = connect();
+  // Пустые continuation-фреймы: байтовый лимит их не ловит, число — ловит.
+  socket.emit('data', frame(0x1, Buffer.alloc(0), { fin: false }));
+  for (let i = 0; i < 2000 && !conn.closed; i++) {
+    socket.emit('data', frame(0x0, Buffer.alloc(0), { fin: false }));
+  }
+  assert.strictEqual(conn.closed, true, 'соединение закрыто по лимиту фрагментов');
+});

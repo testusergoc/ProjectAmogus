@@ -952,6 +952,10 @@
         const data = buildLocalMeeting(match);
         ui.updateMeetingPhase(data);
         if (data.chat && data.chat.length !== (ui.meetingData && ui.meetingData.chat ? ui.meetingData.chat.length : -1)) {
+          const prevLen = ui.meetingData && ui.meetingData.chat ? ui.meetingData.chat.length : 0;
+          // Новая реплика в собрании — короткий сигнал, иначе в чате можно
+          // пропустить обвинение в свой адрес, глядя на карту.
+          if (data.chat.length > prevLen) VP.audio.play('ping');
           ui.meetingData.chat = data.chat;
           ui.renderMeetingChat(data.chat);
         }

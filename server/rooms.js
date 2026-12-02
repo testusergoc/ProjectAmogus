@@ -789,7 +789,9 @@ function handleAction(client, msg) {
     send(client, { type: 'actionRateLimited', action: 'rateLimit' });
     return;
   }
-  const act = msg.action || {};
+  // action приходит из сети: строка, массив или null раньше проходили дальше
+  // и меняли поведение switch/чтения полей. Принимаем только объект.
+  const act = (msg.action && typeof msg.action === 'object' && !Array.isArray(msg.action)) ? msg.action : {};
   switch (act.type) {
     case 'kill': case 'report': case 'ventEnter': case 'ventExit': case 'ventNext': case 'ventPrev':
     case 'vote': case 'emergency': {
