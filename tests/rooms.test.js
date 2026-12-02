@@ -719,3 +719,15 @@ test('закрытие старого сокета после resume не уда
 
   post(third, { type: 'leave' });
 });
+
+
+test('хост ушёл — управление переходит живому, а не другому отключённому', () => {
+  const host = fakeClient('h', 'Хост');
+  const offline = fakeClient('o', 'Офлайн');
+  const alive = fakeClient('a', 'Живой');
+  offline.disconnected = true;
+  const room = makeRoom([host, offline, alive]);
+  host.room = room; offline.room = room; alive.room = room;
+  T.leaveRoom(host);
+  assert.strictEqual(room.hostId, 'a', 'хост — подключённый игрок');
+});
