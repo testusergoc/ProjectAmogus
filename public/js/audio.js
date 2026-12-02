@@ -155,5 +155,10 @@
     if (c && ambience) ambience.gain.setTargetAtTime(enabled ? 0.35 : 0, c.currentTime, 0.4);
   }
 
-  VP.audio = { unlock, play, setEnabled, ensure, get enabled() { return enabled; } };
+  function setVolume(v) {
+    const c = ensure();
+    if (c && master) master.gain.setTargetAtTime(Math.max(0, Math.min(1, v)), c.currentTime, 0.1);
+  }
+
+  VP.audio = { unlock, play, setEnabled, ensure, setVolume, get enabled() { return enabled; } };
 })(typeof window !== 'undefined' ? window : globalThis);

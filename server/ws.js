@@ -19,6 +19,7 @@ class WsConnection extends EventEmitter {
     this.closed = false;
     this.fragments = [];
     this.fragmentOpcode = 0;
+    this.fragmentBytes = 0;
     socket.setNoDelay(true);
     socket.on('data', (chunk) => this._onData(chunk));
     socket.on('close', () => this._cleanup());
@@ -29,6 +30,8 @@ class WsConnection extends EventEmitter {
   _cleanup() {
     if (this.closed) return;
     this.closed = true;
+    this.fragments = [];
+    this.fragmentBytes = 0;
     this.emit('close');
   }
 
@@ -63,6 +66,10 @@ class WsConnection extends EventEmitter {
       len = Number(big);
       offset = 10;
     }
+    // Клиент обязан маскировать фреймы (RFC 6455, 5.1).
+    if (!masked) { this.close(1002); return null; }
+    // Control-фреймы не фрагментируются и не превышают 125 байт.
+    if (opcode >= 0x8 && (!fin || len > 125)) { this.close(1002); return null; }
     let mask = null;
     if (masked) {
       if (buf.length < offset + 4) return null;
@@ -79,13 +86,19 @@ class WsConnection extends EventEmitter {
   _handleFrame(f) {
     switch (f.opcode) {
       case 0x0: // continuation
+        if (!this.fragments.length) { this.close(1002); return; }
+        this.fragmentBytes += f.payload.length;
+        if (this.fragmentBytes > MAX_MESSAGE) { this.close(1009); return; }
         this.fragments.push(f.payload);
         if (f.fin) this._dispatchMessage(Buffer.concat(this.fragments), this.fragmentOpcode);
         break;
       case 0x1: case 0x2:
+        if (this.fragments.length) { this.close(1002); return; }
         if (!f.fin) {
           this.fragmentOpcode = f.opcode;
           this.fragments = [f.payload];
+          this.fragmentBytes = f.payload.length;
+          if (this.fragmentBytes > MAX_MESSAGE) this.close(1009);
         } else this._dispatchMessage(f.payload, f.opcode);
         break;
       case 0x8:
@@ -101,11 +114,12 @@ class WsConnection extends EventEmitter {
       default:
         break;
     }
-    if (f.opcode === 0x1 || f.opcode === 0x2) { /* handled */ }
   }
 
   _dispatchMessage(payload, opcode) {
     this.fragments = [];
+    this.fragmentBytes = 0;
+    this.fragmentOpcode = 0;
     if (opcode !== 0x1 && opcode !== 0x2) return;
     const text = payload.toString('utf8');
     this.emit('message', text);
@@ -150,6 +164,9 @@ class WsConnection extends EventEmitter {
       }
     } catch (e) { /* ignore */ }
     this.closed = true;
+    this.buffer = Buffer.alloc(0);
+    this.fragments = [];
+    this.fragmentBytes = 0;
     try { this.socket.end(); } catch (e) { /* ignore */ }
     this.emit('close');
   }
@@ -176,4 +193,4 @@ function attach(httpServer, onConnection) {
   });
 }
 
-module.exports = { attach, WsConnection };
+module.exports = { attach, WsConnection, MAX_MESSAGE };
