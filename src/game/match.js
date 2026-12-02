@@ -985,9 +985,10 @@
   function moveAlong(match, p, target, speedMul) {
     const ai = p.ai;
     const body = p.body;
-    if (!target) return false;
-    const d = Math.hypot(target.x - body.x, target.y - body.y);
-    if (d < 8) { body.moving = false; return true; }
+    const dx0 = target.x - body.x, dy0 = target.y - body.y;
+    const d2 = dx0 * dx0 + dy0 * dy0;
+    if (d2 < 64) { body.moving = false; return true; }
+    const d = Math.sqrt(d2);
     if (ai.sidestep && match.time < ai.sidestep.until) {
       target = ai.sidestep;
     } else if (ai.sidestep) {
