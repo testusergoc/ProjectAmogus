@@ -48,8 +48,10 @@
       if (keys.KeyS || keys.ArrowDown) my += 1;
     }
     if (joy.active && joy.mag > 0.12) {
-      mx += (joy.x - joy.cx) / 52;
-      my += (joy.y - joy.cy) / 52;
+      // Множитель 1.35 — до края: раньше даже полное отклонение стика
+      // давало 0.85 от максимума, и на телефоне герой полз медленнее.
+      mx += (joy.x - joy.cx) / 52 * 1.35;
+      my += (joy.y - joy.cy) / 52 * 1.35;
     }
     const len = Math.hypot(mx, my);
     if (len > 1) { mx /= len; my /= len; }
