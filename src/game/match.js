@@ -226,7 +226,10 @@
 
   function countTasksDone(match) {
     let done = 0;
-    for (const p of match.players) for (const t of p.tasks) if (t.done) done++;
+    for (const p of match.players) {
+      if (p.isImpostor || !p.alive) continue;
+      for (const t of p.tasks) if (t.done) done++;
+    }
     return done;
   }
 

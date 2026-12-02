@@ -458,3 +458,32 @@ test('цвета повторяются, когда игроков больше,
   assert.strictEqual(uniq.size, 8, 'задействованы все 8 цветов');
   assert.strictEqual(m.players.length, 10);
 });
+
+test('выполненные задания мёртвых не приближают победу', () => {
+  const m = M.createMatch({ seed: 96, bots: 5, impostors: 1 });
+  M.beginRound(m);
+  const crew = m.players.filter((p) => !p.isImpostor && p.alive);
+  const dead = crew[0];
+  const living = crew.slice(1);
+
+  for (const t of dead.tasks) t.done = true;
+  dead.alive = false;
+
+  const total = M.countTasksTotal(m);
+  let remaining = 1;
+  for (const p of living) {
+    for (const t of p.tasks) {
+      if (remaining > 0) { remaining--; continue; }
+      t.done = true;
+    }
+  }
+
+  assert.strictEqual(M.countTasksDone(m), total - 1, 'задания мёртвого не в числителе');
+  M.tick(m, 0.016, {});
+  assert.notStrictEqual(m.state, M.STATE.END, 'одно незакрытое задание не даёт победу');
+
+  for (const p of living) for (const t of p.tasks) t.done = true;
+  M.tick(m, 0.016, {});
+  assert.strictEqual(m.result.winner, 'crew');
+  assert.strictEqual(m.result.reason, 'tasks');
+});
