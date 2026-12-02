@@ -494,7 +494,12 @@ function handleMessage(client, msg) {
     case 'settings': {
       const room = client.room;
       if (!room || room.hostId !== client.id || room.state !== 'lobby') break;
-      if (msg.impostors) room.settings.impostors = Math.max(1, Math.min(2, msg.impostors | 0));
+      // Второй саботажник при двух игроках — мгновенная победа до первого тика.
+      if (msg.impostors) {
+        const humans = room.clients.length;
+        const maxImp = humans + room.settings.bots >= 5 ? 2 : 1;
+        room.settings.impostors = Math.max(1, Math.min(maxImp, msg.impostors | 0));
+      }
       if (msg.bots != null) room.settings.bots = Math.max(0, Math.min(9, msg.bots | 0));
       refreshLobby(room);
       break;
