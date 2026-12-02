@@ -94,7 +94,7 @@ src/game/rank.js          ранги, опыт, скины (без DOM)
 public/                   клиент: Canvas-рендер, HUD, звук, ввод, сеть
 server/                   HTTP + свой WebSocket + комнаты
 tools/forge*/             ИИ-агенты: панель, CLI, песочница, провайдеры
-tests/                    204 тестов на node:test
+tests/                    224 тестов на node:test
 .github/workflows/ci.yml  синтаксис + тесты + smoke-тест фабрики
 ```
 
