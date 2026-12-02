@@ -94,7 +94,6 @@ public/                   клиент: Canvas-рендер, HUD, звук, вв
 server/                   HTTP + свой WebSocket + комнаты
 tools/forge*/             ИИ-агенты: панель, CLI, песочница, провайдеры
 tests/                    146 тестов на node:test
-tests/                    146 тестов на node:test
 .github/workflows/ci.yml  синтаксис + тесты + smoke-тест фабрики
 ```
 
