@@ -21,9 +21,10 @@ const HAS_WS = typeof WebSocket === 'function';
 const SKIP = HAS_WS ? false : 'нужен глобальный WebSocket (Node >= 22)';
 const URL = 'http://127.0.0.1:' + PORT;
 
-function get(p) {
+function get(p, port) {
+  const base = 'http://127.0.0.1:' + (port || PORT);
   return new Promise((resolve, reject) => {
-    const req = http.get(URL + p, (res) => {
+    const req = http.get(base + p, (res) => {
       res.resume();
       res.on('end', () => resolve(res.statusCode));
     });
@@ -46,9 +47,9 @@ function waitFor(ws, type, timeout = 6000) {
   });
 }
 
-function connect() {
+function connect(port) {
   return new Promise((resolve, reject) => {
-    const ws = new WebSocket('ws://127.0.0.1:' + PORT + '/ws');
+    const ws = new WebSocket('ws://127.0.0.1:' + (port || PORT) + '/ws');
     ws.addEventListener('open', () => resolve(ws));
     ws.addEventListener('error', () => reject(new Error('не удалось подключиться')));
   });
@@ -303,4 +304,49 @@ test('онлайн: флуд чатом и мусор во вводе не то�
   assert.strictEqual(after.code, lobby.code, 'та же комната');
   assert.ok(Array.isArray(after.chat), 'чат — массив');
   assert.ok(after.chat.length <= 30, 'история чата не разрослась: ' + after.chat.length);
+});
+
+test('онлайн: переподключение возвращает в идущий матч', { skip: SKIP }, async (t) => {
+  const PORT2 = 18095;
+  const proc = spawn(process.execPath, ['server/index.js'], {
+    cwd: ROOT,
+    env: Object.assign({}, process.env, { PORT: String(PORT2) }),
+    stdio: 'ignore',
+  });
+  t.after(() => proc.kill());
+
+  let ready = false;
+  for (let i = 0; i < 60; i++) {
+    await new Promise((r) => setTimeout(r, 100));
+    try { if (await get('/api/health', PORT2) === 200) { ready = true; break; } } catch (e) { /* ждём */ }
+  }
+  assert.ok(ready, 'сервер поднялся');
+
+  const host = await connect(PORT2);
+  send(host, { type: 'hello', name: 'Хост', colorId: 'red' });
+  const profile = await waitFor(host, 'profile');
+  const lobbyP = waitFor(host, 'lobby');
+  const sessionP = waitFor(host, 'session');
+  send(host, { type: 'create', name: 'Ресинк' });
+  const lobby = await lobbyP;
+  const session = await sessionP;
+  assert.ok(session.token, 'токен сессии выдан');
+  send(host, { type: 'start' });
+  const gs = await waitFor(host, 'gameStart');
+  const oldId = gs.youId;
+  assert.strictEqual(oldId, profile.id);
+
+  close(host);
+  await new Promise((r) => setTimeout(r, 150));
+
+  const again = await connect(PORT2);
+  t.after(() => close(again));
+  send(again, { type: 'hello', name: 'Хост' });
+  await waitFor(again, 'profile');
+  send(again, { type: 'resume', token: session.token });
+  const resumed = await waitFor(again, 'gameStart');
+  assert.strictEqual(resumed.resumed, true, 'gameStart помечен resumed');
+  assert.strictEqual(resumed.youId, oldId, 'тот же id игрока');
+  assert.strictEqual(resumed.code, lobby.code);
+  assert.ok(resumed.match && resumed.match.players.some((p) => p.id === oldId), 'полный снапшот матча');
 });
