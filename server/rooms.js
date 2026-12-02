@@ -234,7 +234,10 @@ function leaveRoom(client) {
     rooms.delete(room.code);
     return;
   }
-  if (room.hostId === client.id) room.hostId = room.clients[0].id;
+  if (room.hostId === client.id) {
+    const next = room.clients.find((c) => !c.disconnected) || room.clients[0];
+    room.hostId = next.id;
+  }
   if (room.match) {
     // Вышедший игрок «выпадает»: помечаем мёртвым и продолжаем.
     const p = M.getPlayer(room.match, client.id);
@@ -890,5 +893,5 @@ function stats() {
 
 module.exports = {
   onConnection, stats, rooms,
-  _test: { startRoom, tickRoom, handleMessage, handleEvent, filterEventsFor, finishRound, disconnectClient },
+  _test: { startRoom, tickRoom, handleMessage, handleEvent, filterEventsFor, finishRound, disconnectClient, leaveRoom },
 };
