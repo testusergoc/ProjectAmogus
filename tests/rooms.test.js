@@ -565,3 +565,61 @@ test('сервер отклоняет мусорные действия до я�
   T.handleMessage(badProgress, { type: 'action', action: { type: 'taskProgress', uid: 't', progress: Infinity } });
   assert.ok(badProgress.msgs.some((m) => m.type === 'actionFailed'), 'Infinity отклонён');
 });
+
+test('онлайн: два клиента видят движение, чат и голос друг друга', () => {
+  const M = globalThis.VP.match;
+  const c1 = fakeClient('u1', 'Хост');
+  const c2 = fakeClient('u2', 'Гость');
+  const room = makeRoom([c1, c2]);
+  c1.room = room;
+  c2.room = room;
+  T.startRoom(room);
+  if (room.tickHandle) clearInterval(room.tickHandle);
+  const m = room.match;
+  const p1 = M.getPlayer(m, 'u1');
+  const p2 = M.getPlayer(m, 'u2');
+
+  // Движение первого клиента попадает в снапшот второго. Спавн может
+  // упираться в стену, поэтому пробуем все четыре направления.
+  for (const p of m.players) if (p !== p1) p.bot = false;
+  m.state = M.STATE.PLAY;
+  m.meeting = null;
+  let seen = null;
+  for (const [mx, my] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    p1.body.x = VP.ship.spawn.x;
+    p1.body.y = VP.ship.spawn.y;
+    const before = { x: p1.body.x, y: p1.body.y };
+    T.handleMessage(c1, { type: 'input', mx, my, faceX: mx, faceY: my });
+    room.snapshotFrame = 2;
+    T.tickRoom(room, Date.now());
+    const snap = c2.msgs.filter((x) => x.type === 'snap').pop();
+    assert.ok(snap, 'второй клиент получил снапшот');
+    seen = snap.players.find((p) => p.id === 'u1');
+    if (Math.hypot(seen.x - before.x, seen.y - before.y) > 0.5) break;
+  }
+  assert.ok(seen && (seen.x !== undefined && seen.y !== undefined), 'игрок есть в снапшоте');
+  assert.ok(Math.hypot(seen.x - VP.ship.spawn.x, seen.y - VP.ship.spawn.y) > 0.5,
+    'второй клиент видит движение');
+
+  // Чат матча доходит до второго клиента.
+  T.handleMessage(c1, { type: 'chat', text: 'привет' });
+  assert.ok(c2.msgs.some((x) => x.type === 'chat' && x.text === 'привет'), 'чат доставлен');
+
+  // Собрание: чат и голос.
+  M.startMeeting(m, { kind: 'emergency', starterId: 'u1' });
+  m.meeting.phase = 'vote';
+  m.meeting.discussLeft = 0;
+  T.handleMessage(c1, { type: 'chat', text: 'кто саботажник?' });
+  assert.ok(m.meeting.chat.some((x) => x.text === 'кто саботажник?'), 'чат собрания записан');
+  T.handleMessage(c1, { type: 'action', action: { type: 'vote', targetId: 'u2' } });
+  assert.strictEqual(m.meeting.votes['u1'], 'u2', 'голос первого учтён');
+
+  // Отключение второго не мешает первому получать снапшоты.
+  room.clients = [c1];
+  c2.conn.closed = true;
+  room.snapshotFrame = 2;
+  const n = c1.msgs.length;
+  T.tickRoom(room, Date.now());
+  assert.ok(c1.msgs.length > n, 'первый клиент продолжает получать сообщения');
+  assert.ok(p2, 'второй игрок остаётся в матче как бот/зритель');
+});

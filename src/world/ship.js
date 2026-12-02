@@ -160,15 +160,17 @@
     sabotagePoints: SABOTAGE_POINTS,
     doors: DOORS,
     spawn: SPAWN,
-    // Какие двери сейчас заперты (id -> true). Меняет саботаж «двери».
-    closedDoors: {},
   };
 
-  /** Закрытые двери работают как преграды: через них не пройти и не видно. */
-  function isDoorBlocked(x, y) {
+  /**
+   * Закрытые двери работают как преграды. Набор передаётся из матча:
+   * у каждой комнаты на сервере он свой, глобального состояния нет.
+   */
+  function isDoorBlocked(x, y, closedDoors) {
+    if (!closedDoors) return null;
     for (const d of DOORS) {
-      const c = SHIP.closedDoors[d.id];
-      if (c && x >= d.x && x <= d.x + d.w && y >= d.y && y <= d.y + d.h) return d.id;
+      if (!closedDoors[d.id]) continue;
+      if (x >= d.x && x <= d.x + d.w && y >= d.y && y <= d.y + d.h) return d.id;
     }
     return null;
   }
@@ -194,20 +196,20 @@
     return false;
   }
   /** Точка внутри преграды. */
-  function inBlocker(x, y) {
+  function inBlocker(x, y, closedDoors) {
     for (const b of SHIP.blockers) if (rectContains(b, x, y)) return true;
-    return isDoorBlocked(x, y) != null;
+    return isDoorBlocked(x, y, closedDoors) != null;
   }
   /** Полностью ли свободна точка для существа радиуса r. */
-  function isFree(x, y, radius) {
+  function isFree(x, y, radius, closedDoors) {
     const r = radius || 0;
-    if (r <= 0) return onFloor(x, y) && !inBlocker(x, y);
+    if (r <= 0) return onFloor(x, y) && !inBlocker(x, y, closedDoors);
     // центр + 8 точек по окружности
-    if (!onFloor(x, y) || inBlocker(x, y)) return false;
+    if (!onFloor(x, y) || inBlocker(x, y, closedDoors)) return false;
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * Math.PI * 2;
       const px = x + Math.cos(a) * r, py = y + Math.sin(a) * r;
-      if (!onFloor(px, py) || inBlocker(px, py)) return false;
+      if (!onFloor(px, py) || inBlocker(px, py, closedDoors)) return false;
     }
     return true;
   }
@@ -259,9 +261,6 @@
 
   VP.ship = {
     data: SHIP,
-    // Прямой доступ к состоянию дверей: правила игры живут в match.js.
-    get closedDoors() { return SHIP.closedDoors; },
-    set closedDoors(v) { SHIP.closedDoors = v || {}; },
     rooms: ROOMS,
     corridors: CORRIDORS,
     blockers: BLOCKERS,
