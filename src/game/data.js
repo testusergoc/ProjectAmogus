@@ -26,10 +26,29 @@
 
   const ROLE = {
     CREW: 'crew',
+    ENGINEER: 'engineer',
     IMPOSTOR: 'impostor',
   };
 
+  // Что призрак может делать: всё, кроме убийств и заданий.
+  const GHOST_RULES = {
+    canKill: false,
+    canTask: false,
+    canVote: false,
+    canChat: false,
+    canSabotage: false,
+    canVent: false,
+    canReport: false,
+    canFly: true,
+  };
+
   const ROLE_INFO = {
+    engineer: {
+      name: 'Инженер',
+      title: 'ИНЖЕНЕР',
+      color: '#ffd166',
+      desc: 'Вы чините системы быстрее остальных: свет — мгновенно, панели реактора и кислорода — на 40% быстрее. Саботажники охотятся на инженеров первыми.',
+    },
     crew: {
       name: 'Экипаж',
       title: 'ЧЛЕН ЭКИПАЖА',
@@ -66,6 +85,14 @@
     ventKillLockTime: 1.4,
     crewVision: 250,
     impostorVision: 340,
+    // Призрак: после смерти игрок не замирает на трупе, а летает по кораблю.
+    // Скорость чуть выше импостера, радиус меньше — пролезает в проёмы.
+    ghostSpeed: 200,
+    ghostRadius: 11,
+    // Инженер: сколько секунд держит панель реактора/кислорода и как быстро
+    // чинит свет. Обычный член экипажа делает то же медленнее.
+    engineerHoldTime: 1.6,
+    crewHoldTime: 3.0,
     botKillChance: 0.9,
   };
 
@@ -128,5 +155,5 @@
     vent: ['Шум из вентиляции...', 'Что-то шевельнулось в решётке'],
   };
 
-  VP.data = { COLORS, BOT_NAMES, ROLE, ROLE_INFO, BALANCE, SABOTAGES, TASK_META, TIPS, QUOTES };
+  VP.data = { COLORS, BOT_NAMES, ROLE, ROLE_INFO, GHOST_RULES, BALANCE, SABOTAGES, TASK_META, TIPS, QUOTES };
 })(typeof window !== 'undefined' ? window : globalThis);

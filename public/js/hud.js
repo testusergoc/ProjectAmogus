@@ -43,6 +43,7 @@
       this.task = null;
       this.meetingData = null;
       this.voteTarget = null;
+      this.role = 'crew';
       this.myTasksProgress = root.__vp_tasksProgress || null;
       this.bindMenus();
       this.bindHud();
@@ -291,8 +292,10 @@
     setRoleTag(isImpostor) {
       const tag = $('roleTag');
       tag.classList.remove('hidden');
+      if (isImpostor) this.role = 'impostor';
       tag.classList.toggle('impostor', isImpostor);
-      tag.textContent = isImpostor ? 'САБОТАЖНИК' : 'ЭКИПАЖ';
+      tag.classList.toggle('engineer', !isImpostor && this.role === 'engineer');
+      tag.textContent = isImpostor ? 'САБОТАЖНИК' : (this.role === 'engineer' ? 'ИНЖЕНЕР' : 'ЭКИПАЖ');
     }
 
     updateHud(snap, localPlayer, canDo) {
@@ -326,6 +329,15 @@
       } else banner.classList.add('hidden');
       // Кнопки
       this.updateActionButtons(snap, localPlayer, canDo);
+      // Призрак: подсказка, что управление осталось и что можно делать.
+      const ghosting = !!(localPlayer && !localPlayer.alive);
+      const gh = $('ghostHint');
+      if (gh) {
+        gh.classList.toggle('hidden', !ghosting);
+        if (ghosting) gh.textContent = 'ПРИЗРАК · вы наблюдаете · WASD / джойстик';
+      }
+      const tag = $('roleTag');
+      if (tag) tag.classList.toggle('ghost', ghosting);
     }
 
     updateActionButtons(snap, lp, canDo) {
@@ -386,9 +398,12 @@
     showRole(role, partners, onDone) {
       const card = $('roleCard');
       const imp = role === 'impostor';
+      const eng = role === 'engineer';
       card.classList.toggle('impostor', imp);
-      $('roleName').textContent = imp ? 'САБОТАЖНИК' : 'ЧЛЕН ЭКИПАЖА';
-      $('roleDesc').textContent = VP.data.ROLE_INFO[imp ? 'impostor' : 'crew'].desc;
+      card.classList.toggle('engineer', eng);
+      const info = VP.data.ROLE_INFO[imp ? 'impostor' : eng ? 'engineer' : 'crew'];
+      $('roleName').textContent = info.title;
+      $('roleDesc').textContent = info.desc;
       const art = $('roleArt');
       art.innerHTML = '';
       const myColor = this.colors.find((c) => c.id === this.colorId) || this.colors[0];

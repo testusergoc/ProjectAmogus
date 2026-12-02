@@ -198,6 +198,17 @@
       p.isImpostor = impostors.indexOf(p) !== -1;
       p.role = p.isImpostor ? VP.data.ROLE.IMPOSTOR : VP.data.ROLE.CREW;
     }
+    // Инженер — один на команду, только если экипажа хватает на нормальную
+    // игру (иначе роль просто не появляется). Он не импостер по определению.
+    const crewPool = pool.filter((p) => !p.isImpostor);
+    const wantEngineer = crewPool.length >= 3 && !match.settings.noEngineer;
+    if (wantEngineer) {
+      const eng = crewPool[0];
+      eng.role = VP.data.ROLE.ENGINEER;
+      match.engineerIds = [eng.id];
+    } else {
+      match.engineerIds = [];
+    }
     // Саботажник не может быть единственным «боеспособным» — норм, роли уже выданы.
     match.impostorIds = impostors.map((p) => p.id);
   }
@@ -266,6 +277,30 @@
     return false;
   }
 
+  /**
+   * Движение призрака: стены держат, а мелкие препятствия (столы, консоли,
+   * ящики) — нет. Раздельные оси дают скольжение вдоль стены.
+   */
+  function moveGhost(body, dx, dy) {
+    const R = B.ghostRadius;
+    if (ghostFree(body.x + dx, body.y + dy, R)) { body.x += dx; body.y += dy; return true; }
+    let moved = false;
+    if (dx && ghostFree(body.x + dx, body.y, R)) { body.x += dx; moved = true; }
+    if (dy && ghostFree(body.x, body.y + dy, R)) { body.y += dy; moved = true; }
+    return moved;
+  }
+
+  /**
+   * Свободно ли место для призрака. В отличие от isFree, преграды (столы,
+   * консоли, ящики) бесплотного не держат: проверяем только «есть ли тут пол»
+   * и границы карты. Салон-реактор с отдельным полом остаётся доступным.
+   */
+  function ghostFree(x, y, r) {
+    if (!ship.onFloor(x, y)) return false;
+    if (x - r < 0 || y - r < 0 || x + r > ship.data.width || y + r > ship.data.height) return false;
+    return true;
+  }
+
   function movePlayer(match, p, input, dt) {
     const body = p.body;
     let mx = U.clamp(input.mx || 0, -1, 1);
@@ -273,13 +308,24 @@
     const len = Math.hypot(mx, my);
     if (len > 1) { mx /= len; my /= len; }
     const speed = p.isImpostor ? B.impostorSpeed : B.crewSpeed;
-    const canMove = p.alive && !p.venting && match.state === STATE.PLAY && !match.meeting;
-    if (canMove && (mx !== 0 || my !== 0)) {
+    const playing = match.state === STATE.PLAY && !match.meeting;
+    // Живые ходят по коридорам, мёртвые летают призраками: иначе после
+    // смерти экран навсегда замирал на трупе и наблюдать за игрой было нельзя.
+    const alive = p.alive && !p.venting && playing;
+    const ghost = !p.alive && playing && match.ghostFlying !== false;
+    if (alive && (mx !== 0 || my !== 0)) {
       const step = speed * dt;
       tryMove(body, mx * step, my * step, B.playerRadius);
       body.faceX = mx; body.faceY = my;
       body.moving = true;
       body.walkPhase += dt * 9;
+    } else if (ghost && (mx !== 0 || my !== 0)) {
+      // Призрак не толкается о мебель — только о стены: он же бесплотный.
+      const step = B.ghostSpeed * dt;
+      moveGhost(body, mx * step, my * step);
+      body.faceX = mx; body.faceY = my;
+      body.moving = true;
+      body.walkPhase += dt * 6;
     } else {
       body.moving = false;
     }
@@ -333,7 +379,12 @@
     const crewAlive = aliveCrew(match);
 
     for (const p of match.players) {
-      if (!p.alive) continue;
+      if (!p.alive) {
+        // Мёртвые живых не трогают, но летают призраками и смотрят.
+        if (!p.bot && inputsByPlayer[p.id]) movePlayer(match, p, inputsByPlayer[p.id], dt);
+        p.body.roomId = (ship.roomAt(p.body.x, p.body.y) || {}).id || null;
+        continue;
+      }
       if (p.bot) {
         botThink(match, p, dt);
       } else {
@@ -533,6 +584,16 @@
     pushEvent(match, { type: 'sabotageFixed', kind });
   }
 
+  /** Инженер: быстрый ремонт систем. */
+  function isEngineer(p) {
+    return !!(p && p.role === VP.data.ROLE.ENGINEER && !p.isImpostor);
+  }
+
+  /** Сколько секунд нужно держать панель/щиток этому игроку. */
+  function repairHoldTime(p) {
+    return isEngineer(p) ? B.engineerHoldTime : B.crewHoldTime;
+  }
+
   /** Удержание реакторной панели: p держит панель index. */
   function setReactorPad(match, p, index, holding) {
     if (match.state !== STATE.PLAY || match.sabotage.active !== 'reactor' || !p.alive) return false;
@@ -544,6 +605,17 @@
     match.sabotage.pads[index] = !!(holding && near);
     if (match.sabotage.pads[0] && match.sabotage.pads[1]) {
       clearSabotage(match);
+    } else if (holding && near && isEngineer(p)) {
+      // Инженер в одиночку запускает аварийный контур: держит панель
+      // engineerHoldTime — и реактор стабилизирован без напарника.
+      p.ai.repairHold = (p.ai.repairHold || 0) + (match._dt || DT);
+      if (p.ai.repairHold >= B.engineerHoldTime) {
+        p.ai.repairHold = 0;
+        pushEvent(match, { type: 'lightsFixed', playerId: p.id, fast: true });
+        clearSabotage(match);
+      }
+    } else {
+      p.ai.repairHold = 0;
     }
     return true;
   }
@@ -573,9 +645,10 @@
   function fixLights(match, p) {
     if (!p || !p.alive || match.state !== STATE.PLAY || match.sabotage.active !== 'lights') return false;
     const pt = ship.sabotagePoints.lights;
-    if (Math.hypot(pt.x - p.body.x, pt.y - p.body.y) > 70) return false;
+    // Инженер чинит свет из любого места: это его профильное умение.
+    if (!isEngineer(p) && Math.hypot(pt.x - p.body.x, pt.y - p.body.y) > 70) return false;
     match.sabotage.fixed.lights = true;
-    pushEvent(match, { type: 'lightsFixed', playerId: p.id });
+    pushEvent(match, { type: 'lightsFixed', playerId: p.id, fast: isEngineer(p) });
     clearSabotage(match);
     return true;
   }
@@ -1345,7 +1418,7 @@
     aliveCrew, aliveImpostors, countTasksTotal, countTasksDone,
     tryKill, tryReport, isLightsOut, nearestCorpse, canVent, tryMove,
     castVote, useEmergency, startMeeting, resolveVotes, sendMeetingChat,
-    setReactorPad, fixLights, solveO2, enterO2,
+    setReactorPad, fixLights, solveO2, enterO2, isEngineer, repairHoldTime,
     SABOTAGES: VP.data.SABOTAGES,
     setHost, beginRound, serializeFor, eventsSplice, pushEvent, setState, endGame,
   };

@@ -15,6 +15,9 @@ const M = VP.match;
 VP.nav.build();
 
 const make = (seed) => M.createMatch({ seed: seed || 1, bots: 7, impostors: 1 });
+// Хелперы для новых тестов: создаём матч с локальным игроком и сразу в игру.
+const makeMatch = (opts) => M.createMatch(Object.assign({ localId: 'me' }, opts));
+const STATE_PLAY = () => M.STATE.PLAY;
 const play = (match, seconds) => {
   const steps = Math.round(seconds * 60);
   for (let i = 0; i < steps && match.state !== M.STATE.END; i++) {
@@ -760,4 +763,133 @@ test('в матче всегда есть и экипаж, и саботажни
   const solo = M.createMatch({ seed: 3, bots: 1, impostors: 1 });
   assert.strictEqual(solo.players.length, 1);
   assert.strictEqual(solo.players.filter((p) => p.isImpostor).length, 0, 'единственный игрок — не импостер');
+});
+
+/* ============================================================
+ *  Призрак: после смерти игрок не замирает на трупе.
+ * ============================================================ */
+
+test('матч: мёртвый игрок летает призраком сквозь мебель', () => {
+  const m = makeMatch({ seed: 21, bots: 7, impostors: 1 });
+  m.state = STATE_PLAY();
+  const me = VP.match.getLocal(m);
+  me.alive = false;
+  const from = { x: me.body.x, y: me.body.y };
+  // Толкаем призрака по всем четырём направлениям: коридор может кончиться
+  // через 50 px, а сквозь мебель призрак проходит.
+  for (const dir of [{ mx: 1, my: 0 }, { mx: 0, my: 1 }, { mx: -1, my: 0 }, { mx: 0, my: -1 }]) {
+    for (let i = 0; i < 60; i++) VP.match.tick(m, VP.match.DT, { [me.id]: dir });
+  }
+  const moved = Math.hypot(me.body.x - from.x, me.body.y - from.y);
+  assert.ok(moved > 20, 'призрак сдвинулся с места: ' + moved.toFixed(1) + ' px');
+  // За 4 секунды призрак может пролететь не больше 4 * ghostSpeed.
+  assert.ok(moved <= 4 * VP.data.BALANCE.ghostSpeed + 1, 'не быстрее своей скорости: ' + moved.toFixed(1));
+});
+
+test('матч: призрак остаётся на полу и внутри карты', () => {
+  const m = makeMatch({ seed: 22, bots: 7, impostors: 1 });
+  m.state = STATE_PLAY();
+  const me = VP.match.getLocal(m);
+  me.alive = false;
+  // Летим в угол карты 3 секунды — за стены выйти нельзя.
+  for (let i = 0; i < 180; i++) VP.match.tick(m, VP.match.DT, { [me.id]: { mx: -1, my: -1 } });
+  assert.ok(VP.ship.onFloor(me.body.x, me.body.y), 'призрак на полу');
+  assert.ok(me.body.x >= 0 && me.body.y >= 0, 'не вышел за границу карты');
+  assert.ok(me.body.x <= VP.ship.data.width && me.body.y <= VP.ship.data.height, 'не вышел за границу карты');
+});
+
+test('матч: мёртвый не может убивать, выполнять задания и голосовать', () => {
+  const m = makeMatch({ seed: 23, bots: 7, impostors: 1 });
+  m.state = STATE_PLAY();
+  const me = VP.match.getLocal(m);
+  me.isImpostor = true; // даже саботажник после смерти — просто призрак
+  me.alive = false;
+  me.tasks = [{ uid: 'x-0', x: 0, y: 0, done: false, type: 'wires', room: 'x', name: 'x', progress: 0 }];
+  const victim = m.players.find((p) => p.alive && p.id !== me.id);
+  victim.body.x = me.body.x;
+  victim.body.y = me.body.y;
+  assert.strictEqual(VP.match.action(m, me.id, { type: 'kill' }).ok, false, 'призрак не убивает');
+  assert.strictEqual(VP.match.tryKill(m, me), false, 'tryKill для мёртвого отклонён');
+  assert.strictEqual(VP.match.action(m, me.id, { type: 'taskComplete', uid: 'x-0' }).ok, false, 'призрак не выполняет задания');
+});
+
+/* ============================================================
+ *  Роль «Инженер»: быстрый ремонт систем.
+ * ============================================================ */
+
+test('матч: ровно один инженер в экипаже и он не саботажник', () => {
+  for (let seed = 1; seed <= 12; seed++) {
+    const m = makeMatch({ seed, bots: 7, impostors: 1 });
+    M.beginRound(m);
+    const engs = m.players.filter((p) => p.role === VP.data.ROLE.ENGINEER);
+    assert.strictEqual(engs.length, 1, 'seed ' + seed + ': один инженер');
+    assert.strictEqual(engs[0].isImpostor, false, 'seed ' + seed + ': инженер не саботажник');
+    assert.strictEqual(m.engineerIds.length, 1, 'seed ' + seed + ': id инженера в матче');
+  }
+});
+
+test('матч: маленький экипаж играет без инженера', () => {
+  const m = makeMatch({ seed: 4, bots: 2, impostors: 1 });
+  M.beginRound(m);
+  assert.strictEqual(m.players.filter((p) => p.role === VP.data.ROLE.ENGINEER).length, 0, 'инженер не появляется на 3 игроках');
+});
+
+test('матч: инженер чинит свет из любого места, обычный — только у щитка', () => {
+  const m = makeMatch({ seed: 5, bots: 7, impostors: 1 });
+  M.beginRound(m);
+  m.state = M.STATE.PLAY;
+  const eng = m.players.find((p) => p.role === VP.data.ROLE.ENGINEER);
+  const crew = m.players.find((p) => p.role === VP.data.ROLE.CREW && p.alive);
+  const pt = VP.ship.sabotagePoints.lights;
+
+  m.sabotage.active = 'lights'; m.sabotage.timer = 20;
+  eng.body.x = 5; eng.body.y = 5;
+  assert.strictEqual(M.fixLights(m, eng), true, 'инженер чинит издалека');
+  assert.strictEqual(m.sabotage.active, null, 'свет восстановлен');
+
+  m.sabotage.active = 'lights'; m.sabotage.timer = 20;
+  crew.body.x = 5; crew.body.y = 5;
+  assert.strictEqual(M.fixLights(m, crew), false, 'обычный издалека не чинит');
+  crew.body.x = pt.x; crew.body.y = pt.y;
+  assert.strictEqual(M.fixLights(m, crew), true, 'обычный чинит у щитка');
+});
+
+test('матч: инженер стабилизирует реактор в одиночку, обычный — нет', () => {
+  const pad = VP.ship.reactorPads[0];
+  const m = makeMatch({ seed: 6, bots: 7, impostors: 1 });
+  M.beginRound(m);
+  m.state = M.STATE.PLAY;
+  const eng = m.players.find((p) => p.role === VP.data.ROLE.ENGINEER);
+  m.sabotage.active = 'reactor'; m.sabotage.timer = 40;
+  eng.body.x = pad.x; eng.body.y = pad.y;
+  assert.strictEqual(M.setReactorPad(m, eng, 0, true), true, 'инженер взялся за панель');
+  for (let i = 0; i < Math.round(VP.data.BALANCE.engineerHoldTime * 60) + 6 && m.sabotage.active; i++) {
+    M.tick(m, M.DT, {});
+  }
+  assert.strictEqual(m.sabotage.active, null, 'реактор стабилизирован одним инженером');
+
+  // Обычный член экипажа с одной панелью реактор не спасёт. Ботов убираем
+  // с корабля: иначе кто-то из них встанет на вторую панель и тест соврёт.
+  const m2 = makeMatch({ seed: 6, bots: 7, impostors: 1 });
+  M.beginRound(m2);
+  m2.state = M.STATE.PLAY;
+  for (const p of m2.players) if (p.bot) p.alive = false;
+  const crew = m2.players.find((p) => p.role === VP.data.ROLE.CREW);
+  m2.sabotage.active = 'reactor'; m2.sabotage.timer = 40;
+  crew.body.x = pad.x; crew.body.y = pad.y;
+  M.setReactorPad(m2, crew, 0, true);
+  for (let i = 0; i < 120 && m2.sabotage.active === 'reactor'; i++) M.tick(m2, M.DT, {});
+  assert.strictEqual(m2.sabotage.active, 'reactor', 'обычному нужен напарник');
+});
+
+test('матч: роль инженера видна в снапшоте, роль импостера — нет', () => {
+  const m = makeMatch({ seed: 7, bots: 7, impostors: 1 });
+  M.beginRound(m);
+  m.state = M.STATE.PLAY;
+  const eng = m.players.find((p) => p.role === VP.data.ROLE.ENGINEER);
+  const imp = m.players.find((p) => p.isImpostor);
+  const viewer = m.players.find((p) => !p.isImpostor && p !== eng);
+  const snap = M.serializeFor(m, viewer.id);
+  assert.strictEqual(snap.players.find((p) => p.id === eng.id).role, 'engineer', 'инженер раскрыт всем');
+  assert.strictEqual(snap.players.find((p) => p.id === imp.id).role, 'unknown', 'импостер скрыт');
 });

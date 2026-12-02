@@ -490,3 +490,62 @@ test('клиент: в онлайне чат собрания накаплива
   ui.updateMeetingPhase({ ...meeting(), phase: 'vote', timeLeft: 25, chat: [] });
   assert.ok(shown().includes('согласна'), 'пустой чат в снапшоте не стирает историю');
 });
+
+test('клиент: убитый игрок становится призраком и продолжает летать', { skip: !JSDOM && 'jsdom не установлен' }, (t) => {
+  const { window, errors } = bootClient(t);
+  assert.deepStrictEqual(errors, []);
+  const { g, S, match, me } = startLocalMatch(window);
+
+  assert.strictEqual(g.buildView().me.ghost, false, 'живой — не призрак');
+  me.alive = false;
+
+  const view = g.buildView();
+  assert.strictEqual(view.me.ghost, true, 'мёртвый показан призраком');
+  assert.strictEqual(view.me.alive, false, 'view.me знает, что игрок мёртв');
+  // Действия недоступны, управление — нет.
+  const can = g.computeCanDo(view);
+  assert.strictEqual(can.kill, false, 'призрак не убивает');
+  assert.strictEqual(can.task, false, 'призрак не выполняет задания');
+
+  const before = { x: me.body.x, y: me.body.y };
+  window.dispatchEvent(new window.KeyboardEvent('keydown', { code: 'KeyD' }));
+  for (let i = 0; i < 40; i++) g.stepFrame(1 / 60);
+  window.dispatchEvent(new window.KeyboardEvent('keyup', { code: 'KeyD' }));
+  const moved = Math.hypot(me.body.x - before.x, me.body.y - before.y);
+  assert.ok(moved > 20, 'призрак летает в локальной игре, сдвиг ' + moved.toFixed(1) + ' px');
+
+  // HUD показывает подсказку призрака и не рисует ему кнопки действий.
+  g.ui.updateHud(g.state.match ? { state: 'play', tasksTotal: 1, tasksDone: 0, roundTimer: 100, sabotage: {} } : null, view.me, can);
+  const hint = window.document.getElementById('ghostHint');
+  assert.strictEqual(hint.classList.contains('hidden'), false, 'подсказка призрака видна');
+  assert.ok(hint.textContent.includes('ПРИЗРАК'), 'текст подсказки про призрака');
+  assert.ok(window.document.getElementById('btnKill').classList.contains('hidden-btn'), 'кнопки действий скрыты');
+});
+
+test('клиент: карточка и метка роли показывают инженера', { skip: !JSDOM && 'jsdom не установлен' }, (t) => {
+  const { window, errors } = bootClient(t);
+  assert.deepStrictEqual(errors, []);
+  const ui = window.VP.game.ui;
+  const doc = window.document;
+
+  ui.role = 'engineer';
+  ui.setRoleTag(false);
+  assert.strictEqual(doc.getElementById('roleTag').textContent, 'ИНЖЕНЕР', 'метка роли');
+  assert.ok(doc.getElementById('roleTag').classList.contains('engineer'), 'метка покрашена как инженер');
+  assert.ok(!doc.getElementById('roleTag').classList.contains('impostor'), 'не импостер');
+
+  ui.showRole('engineer', [], () => {});
+  assert.strictEqual(doc.getElementById('roleName').textContent, 'ИНЖЕНЕР', 'заголовок карточки');
+  assert.ok(doc.getElementById('roleCard').classList.contains('engineer'), 'карточка в стиле инженера');
+  assert.strictEqual(doc.getElementById('roleCard').classList.contains('impostor'), false, 'не красная');
+  assert.ok(doc.getElementById('roleDesc').textContent.length > 10, 'описание роли заполнено');
+
+  // Обычный экипаж и саботажник остаются как были.
+  ui.role = 'crew';
+  ui.setRoleTag(false);
+  assert.strictEqual(doc.getElementById('roleTag').textContent, 'ЭКИПАЖ');
+  ui.showRole('impostor', [], () => {});
+  assert.strictEqual(doc.getElementById('roleName').textContent, 'САБОТАЖНИК');
+  assert.ok(doc.getElementById('roleCard').classList.contains('impostor'));
+  assert.ok(!doc.getElementById('roleCard').classList.contains('engineer'), 'класс инженера снят');
+});
