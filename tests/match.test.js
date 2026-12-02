@@ -947,3 +947,22 @@ test('боты голосуют только за живых и не за себ
   }
   assert.ok(count > 0, 'боты проголосовали');
 });
+
+test('саботажник: фейковая задача выбирается и не выполняет задание', () => {
+  const m = M.createMatch({ seed: 91, bots: 7, impostors: 1 });
+  m.state = M.STATE.PLAY;
+  const imp = m.players.find((p) => p.isImpostor);
+  const point = M._test.chooseFakeTask(m, imp);
+  assert.ok(point, 'точка фейковой задачи найдена');
+  const d = Math.hypot(point.x - imp.body.x, point.y - imp.body.y);
+  assert.ok(d >= 100 && d <= 650, 'точка в разумном радиусе: ' + d.toFixed(1));
+
+  // Если бот уже стоит на точке, он не должен выполнить настоящее задание.
+  for (const p of m.players) if (p !== imp) p.bot = false;
+  const done = M.countTasksDone(m);
+  imp.ai.fakeTask = { x: imp.body.x, y: imp.body.y };
+  imp.ai.fakeUntil = m.time + 0.1;
+  for (let i = 0; i < 20; i++) M.tick(m, M.DT, {});
+  assert.strictEqual(M.countTasksDone(m), done, 'фейковая задача не засчитывается');
+  assert.strictEqual(imp.ai.fakeTask, null, 'фейковая задача завершилась по таймеру');
+});
