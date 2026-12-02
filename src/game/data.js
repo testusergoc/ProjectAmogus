@@ -99,6 +99,16 @@
       desc: 'Введите код в двух отсеках. Одному не успеть.',
       color: '#6ad8ff',
     },
+    {
+      id: 'comms',
+      name: 'СБОЙ СВЯЗИ',
+      short: 'Связь',
+      icon: 'comms',
+      requiresTwo: false,
+      time: 30,
+      desc: 'Восстановите связь, чтобы снова видеть мини-карту.',
+      color: '#a55eea',
+    },
   ];
 
   const TASK_META = {
