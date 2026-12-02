@@ -139,6 +139,16 @@ test('равный счёт при большем пропуске — нико�
   assert.strictEqual(m.meeting.result.ejected, null);
 });
 
+test('одиночный голос не изгоняет (минимальный порог 2)', () => {
+  const m = play(make(19), 3);
+  M.startMeeting(m, { kind: 'emergency', starterId: null });
+  m.meeting.phase = 'vote';
+  const alive = m.players.filter((p) => p.alive);
+  M.castVote(m, alive[0].id, alive[1].id); // только один голос
+  M.resolveVotes(m);
+  assert.strictEqual(m.meeting.result.ejected, null, 'один голос не должен изгонять');
+});
+
 test('саботаж реактора: не починили — взрыв и победа саботажника', () => {
   const m = play(make(19), 3);
   const imp = m.players.find((p) => p.isImpostor);
