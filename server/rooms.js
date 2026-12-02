@@ -112,6 +112,53 @@ function makeClient(conn, hello) {
 }
 
 /* =========================================================
+ *  Валидация клиентского ввода
+ * ========================================================= */
+
+/**
+ * Конечное число в диапазоне. `Number(x) || 0` не годится: Infinity
+ * остаётся Infinity (он truthy), поэтому проверка `isFinite` обязательна.
+ */
+function finiteIn(value, min, max, fallback) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  if (n < min) return min;
+  if (n > max) return max;
+  return n;
+}
+
+/** Вектор взгляда: конечные числа, зажатые по модулю в [-1, 1]. */
+function cleanAxis(value) {
+  return finiteIn(value, -1, 1, 0);
+}
+
+const CHAT_WINDOW = 30;        // сколько строк истории хранит и отдаёт комната
+const CHAT_BURST = 5;          // запас токенов на всплеск
+const CHAT_PER_SECOND = 2;     // устойчивая скорость после всплеска
+
+/**
+ * Токен-бакет на клиента: без него цикл `send({type:'chat'})` держит
+ * event loop и память процесса занятыми бесконечно.
+ */
+function takeChatToken(client, now) {
+  const t = now == null ? Date.now() : now;
+  const bucket = client.chatBucket || (client.chatBucket = { tokens: CHAT_BURST, at: t });
+  const elapsed = Math.max(0, t - bucket.at) / 1000;
+  bucket.tokens = Math.min(CHAT_BURST, bucket.tokens + elapsed * CHAT_PER_SECOND);
+  bucket.at = t;
+  if (bucket.tokens < 1) return false;
+  bucket.tokens -= 1;
+  return true;
+}
+
+/** История чата хранится скользящим окном, а не всем, что прислали. */
+function pushChat(list, entry) {
+  list.push(entry);
+  if (list.length > CHAT_WINDOW) list.splice(0, list.length - CHAT_WINDOW);
+  return list;
+}
+
+/* =========================================================
  *  Комнаты
  * ========================================================= */
 function createRoom(hostClient, opts) {
@@ -272,15 +319,52 @@ function filterEventsFor(events, match, viewerId) {
   return events.filter((m) => m.toAll || (m.toId && m.toId === viewerId) || (m.toImpostors && viewer && viewer.isImpostor));
 }
 
-function tickRoom(room) {
+/** Максимум тиков за один вызов: защита от «догоняющей» смерти event loop. */
+const MAX_CATCHUP_STEPS = 4;
+/** Отставание больше этого считаем потерей времени, а не работой. */
+const MAX_LAG_SECONDS = 2;
+
+/**
+ * Сколько шагов ядра нужно сделать, чтобы догнать реальное время.
+ * Возвращает { steps, lagSeconds }.
+ */
+function catchupPlan(room, now) {
+  const nowMs = now == null ? Date.now() : now;
+  const last = room.lastTickAt || nowMs;
+  const lagSeconds = Math.max(0, (nowMs - last) / 1000);
+  const steps = Math.min(MAX_CATCHUP_STEPS, Math.floor(lagSeconds / M.DT));
+  return { steps, lagSeconds };
+}
+
+function tickRoom(room, now) {
   const match = room.match;
   if (!match) return;
+  const nowMs = now == null ? Date.now() : now;
+  // План считаем ДО перезаписи lastTickAt, иначе отставание всегда 0.
+  const plan = catchupPlan(room, nowMs);
+  room.lastTickAt = nowMs;
   const inputs = {};
   for (const c of room.clients) {
     const p = M.getPlayer(match, c.id);
     if (p && p.alive) inputs[c.id] = c.lastInput;
   }
-  M.tick(match, M.DT, inputs);
+  // Ядро считает время тиками. Если event loop просел, тикать один раз
+  // недостаточно: таймер раунда растянется вместе с задержкой. Догоняем
+  // ограниченным числом шагов, а совсем большое отставание (пауза, отладка,
+  // SIGSTOP) честно сдвигает часы матча, чтобы таймеры шли по реальному
+  // времени, а не по счётчику кадров.
+  const steps = Math.max(1, plan.steps);
+  for (let i = 0; i < steps; i++) M.tick(match, M.DT, inputs);
+  if (plan.lagSeconds > MAX_LAG_SECONDS) {
+    const lost = plan.lagSeconds - steps * M.DT;
+    match.time += lost;
+    match.roundTimer = Math.max(0, match.roundTimer - lost);
+    for (const p of match.players) {
+      p.killReadyAt = Math.max(p.killReadyAt, match.time);
+      p.ventCooldownUntil = Math.max(p.ventCooldownUntil, match.time);
+      p.sabotageReadyAt = Math.max(p.sabotageReadyAt, match.time);
+    }
+  }
   room.snapshotFrame++;
   const events = match.events.splice(0, match.events.length);
   const stateMessages = [];
@@ -520,11 +604,13 @@ function handleMessage(client, msg) {
       if (room.match && (!speaker || !speaker.alive)) break;
       const text = String(msg.text || '').trim().slice(0, 140);
       if (!text) break;
-      room.chat.push({ fromId: client.id, name: client.name, text, at: Date.now() });
+      // Флуд отбрасываем молча: клиенту нечего чинить, а сервер не тонет.
+      if (!takeChatToken(client)) break;
+      pushChat(room.chat, { fromId: client.id, name: client.name, text, at: Date.now() });
       if (room.state === 'lobby') refreshLobby(room);
       else if (room.match && room.match.state === M.STATE.MEETING) {
         const m = room.match.meeting;
-        if (m) m.chat.push({ fromId: client.id, text, name: client.name });
+        if (m) pushChat(m.chat, { fromId: client.id, text, name: client.name });
       }
       if (room.state !== 'lobby') broadcast(room, { type: 'chat', fromId: client.id, name: client.name, text });
       break;
@@ -532,14 +618,15 @@ function handleMessage(client, msg) {
     case 'input': {
       const room = client.room;
       if (!room || !room.match) break;
-      const mx = Number(msg.mx) || 0, my = Number(msg.my) || 0;
+      // Раньше mx/my зажимались, а faceX/faceY — нет: Infinity проходил
+      // в снапшот, оттуда в рендер и ломал картинку всем в комнате.
       client.lastInput = {
-        mx: Math.max(-1, Math.min(1, mx)),
-        my: Math.max(-1, Math.min(1, my)),
-        faceX: Number(msg.faceX) || 0,
-        faceY: Number(msg.faceY) || 0,
+        mx: cleanAxis(msg.mx),
+        my: cleanAxis(msg.my),
+        faceX: cleanAxis(msg.faceX),
+        faceY: finiteIn(msg.faceY, -1, 1, 1),
       };
-      client.inputSeq = msg.seq || 0;
+      client.inputSeq = finiteIn(msg.seq, 0, Number.MAX_SAFE_INTEGER, client.inputSeq);
       break;
     }
     case 'action':
