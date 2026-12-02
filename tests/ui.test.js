@@ -519,6 +519,12 @@ test('клиент: убитый игрок становится призрак�
   me.body.y = ship.spawn.y;
   match.state = M.STATE.PLAY;
   match.meeting = null;
+  // Призрак должен быть членом экипажа, иначе после смерти не остаётся
+  // саботажника и матч сразу заканчивается.
+  me.isImpostor = false;
+  if (!match.players.some((p) => p !== me && p.isImpostor)) {
+    match.players.find((p) => p !== me).isImpostor = true;
+  }
   // Отключаем ИИ ботов: иначе случайное собрание/убийство остановит призрака.
   for (const p of match.players) if (p !== me) p.bot = false;
   const before = { x: me.body.x, y: me.body.y };
