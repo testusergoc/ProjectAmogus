@@ -523,7 +523,7 @@
   }
 
   function enterO2(match, p, pointId) {
-    if (match.sabotage.active !== 'o2') return false;
+    if (!p || !p.alive || match.sabotage.active !== 'o2') return false;
     const pt = ship.sabotagePoints.o2.find((q) => q.id === pointId);
     if (!pt) return false;
     if (Math.hypot(pt.x - p.body.x, pt.y - p.body.y) > 64) return false;
@@ -533,7 +533,7 @@
   }
 
   function solveO2(match, p, pointId, codeState) {
-    if (match.sabotage.active !== 'o2') return false;
+    if (!p || !p.alive || match.sabotage.active !== 'o2') return false;
     if (String(codeState) !== String(match.o2Codes[pointId])) return false;
     match.sabotage.fixed[pointId] = true;
     pushEvent(match, { type: 'o2Fixed', playerId: p.id, pointId });
@@ -542,7 +542,7 @@
   }
 
   function fixLights(match, p) {
-    if (match.sabotage.active !== 'lights') return false;
+    if (!p || !p.alive || match.sabotage.active !== 'lights') return false;
     match.sabotage.fixed.lights = true;
     pushEvent(match, { type: 'lightsFixed', playerId: p.id });
     clearSabotage(match);
@@ -745,6 +745,7 @@
   }
 
   function completeTask(match, p, uid) {
+    if (!p || !p.alive) return false;
     const t = (p.tasks || []).find((x) => x.uid === uid);
     if (!t || t.done) return false;
     t.done = true;
@@ -757,6 +758,7 @@
   }
 
   function setTaskProgress(match, p, uid, progress) {
+    if (!p || !p.alive) return false;
     const t = (p.tasks || []).find((x) => x.uid === uid);
     if (!t || t.done) return false;
     t.progress = U.clamp(progress, 0, 1);

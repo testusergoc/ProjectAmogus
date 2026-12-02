@@ -321,3 +321,32 @@ test('голос нельзя отдать за себя или мёртвого
   assert.strictEqual(M.castVote(m, alive[2].id, victim.id), false, 'мёртвого выбирать нельзя');
   assert.strictEqual(M.castVote(m, alive[2].id, alive[3].id), true, 'живого выбрать можно');
 });
+
+test('мёртвый не чинит саботаж и не выполняет задания', () => {
+  const m = play(make(29), 3);
+  const crew = m.players.find((p) => !p.isImpostor && p.alive);
+  crew.alive = false;
+
+  const task = crew.tasks[0];
+  assert.strictEqual(M.action(m, crew.id, { type: 'taskComplete', uid: task.uid }).ok, false);
+  assert.strictEqual(M.action(m, crew.id, { type: 'taskProgress', uid: task.uid, progress: 1 }).ok, false);
+
+  m.sabotage.active = 'lights';
+  m.sabotage.timer = 60;
+  const lights = VP.ship.sabotagePoints.lights;
+  crew.body.x = lights.x;
+  crew.body.y = lights.y;
+  assert.strictEqual(M.action(m, crew.id, { type: 'fixLights' }).ok, false);
+  assert.strictEqual(m.sabotage.active, 'lights', 'мёртвый не починил свет');
+
+  m.sabotage.active = 'o2';
+  m.sabotage.timer = 60;
+  m.sabotage.fixed = {};
+  m.o2Codes = { 'o2-a': '1234' };
+  const o2 = VP.ship.sabotagePoints.o2.find((p) => p.id === 'o2-a');
+  crew.body.x = o2.x;
+  crew.body.y = o2.y;
+  assert.strictEqual(M.action(m, crew.id, { type: 'o2Open', pointId: 'o2-a' }).ok, false);
+  assert.strictEqual(M.action(m, crew.id, { type: 'o2Solve', pointId: 'o2-a', code: '1234' }).ok, false);
+  assert.strictEqual(m.sabotage.active, 'o2', 'мёртвый не починил кислород');
+});
