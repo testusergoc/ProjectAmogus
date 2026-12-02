@@ -227,7 +227,7 @@
         const sw = el('div', 'swatch');
         sw.style.background = `linear-gradient(160deg, ${c.light}, ${c.hex} 55%, ${c.dark})`;
         row.appendChild(sw);
-        row.appendChild(el('div', 'lp-name', p.name + (p.self ? ' (вы)' : '')));
+        row.appendChild(el('div', 'lp-name', escapeHtml(p.name) + (p.self ? ' (вы)' : '')));
         if (p.id === msg.hostId) row.appendChild(el('div', 'lp-badge host', 'ХОСТ'));
         grid.appendChild(row);
       }
