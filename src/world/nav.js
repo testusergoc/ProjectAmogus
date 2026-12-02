@@ -189,17 +189,8 @@
     return pts;
   }
 
-  /** Дистанция пути (по сетке), для дешёвых эвристик ИИ. */
-  function pathDistance(x1, y1, x2, y2) {
-    const p = findPath(x1, y1, x2, y2, 2500);
-    if (!p) return Infinity;
-    let d = 0, px = x1, py = y1;
-    for (const pt of p) { d += Math.hypot(pt.x - px, pt.y - py); px = pt.x; py = pt.y; }
-    return d;
-  }
-
   VP.nav = {
-    CELL, build, findPath, lineWalkable, pathDistance, nearestWalkableCell,
+    CELL, build, findPath, lineWalkable, nearestWalkableCell,
     get ready() { return !!grid; },
     get grid() { return grid; },
   };
