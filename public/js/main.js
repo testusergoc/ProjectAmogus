@@ -416,7 +416,8 @@
         }
         case 'voteCast': {
           if (ui.meetingData) {
-            ui.meetingData.votes = Object.assign({}, ui.meetingData.votes, { [ev.voterId]: ev.targetId || 'skip' });
+            if (ev.tally) ui.meetingData.tally = ev.tally;
+            if (ev.votedCount != null) ui.meetingData.votedCount = ev.votedCount;
             ui.updateVoteCounts(ui.meetingData);
           }
           break;
