@@ -299,3 +299,59 @@ test('реальный снапшот tickRoom отдаёт result после к
   assert.ok(snap, 'снапшот отправлен');
   assert.deepStrictEqual(snap.result, { winner: 'crew', reason: 'tasks' });
 });
+
+test('чат: история ограничена окном, флуд отбрасывается', () => {
+  // Без окна и rate limit один клиент в цикле копил room.chat до OOM.
+  const client = fakeClient('u1', 'Флудер');
+  const room = makeRoom([client]);
+  // handleMessage('create') открывает свою комнату, а не тестовую заглушку.
+  T.handleMessage(client, { type: 'create', name: 'Чат-тест' });
+  const live = client.room;
+  T.handleMessage(client, { type: 'leave' });
+  client.room = room;
+  room.chat = live.chat;
+  client.chatBucket = { tokens: 5, at: Date.now() + 60000 };
+  for (let i = 0; i < 5000; i++) {
+    client.chatBucket.tokens = 5;
+    T.handleMessage(client, { type: 'chat', text: 'msg' + i });
+  }
+  assert.ok(room.chat.length <= 30, 'в комнате не больше 30 строк, а не ' + room.chat.length);
+  assert.ok(room.chat.length >= 1, 'часть сообщений всё же доставлена');
+
+  // Токен-бакет: за один миг больше CHAT_BURST сообщений не пройдёт.
+  const fresh = fakeClient('u2', 'Флудер');
+  const out = [];
+  fresh.conn.send = (raw) => out.push(JSON.parse(raw));
+  fresh.room = makeRoom([fresh]);
+  for (let i = 0; i < 50; i++) T.handleMessage(fresh, { type: 'chat', text: 'x' });
+  const delivered = out.filter((m) => m.type === 'lobby' || m.type === 'chat').length;
+  assert.ok(delivered > 0, 'часть флуда всё же проходит — окно не нулевое');
+  assert.ok(delivered <= 12, 'флуд не рассылается всем: ' + delivered + ' рассылок за 50 сообщений');
+  assert.ok(fresh.room.chat.length <= 5, 'флуд не копится в истории: ' + fresh.room.chat.length);
+});
+
+test('ввод: Infinity и NaN не проходят в lastInput', () => {
+  const client = fakeClient('u1', 'Игрок');
+  const room = makeRoom([client]);
+  T.startRoom(room);
+  if (room.tickHandle) clearInterval(room.tickHandle);
+  // Клиент появляется в матче только через join; fakeClient его не имеет.
+  room.match.players.push({
+    id: client.id, name: client.name, alive: true, isImpostor: false,
+  });
+  room.match.state = 'play';
+  client.room = room;
+
+  T.handleMessage(client, { type: 'input', mx: Infinity, my: -Infinity, faceX: Infinity, faceY: NaN, seq: -5 });
+  for (const [k, v] of Object.entries(client.lastInput)) {
+    assert.ok(Number.isFinite(v), 'поле ' + k + ' конечно: ' + v);
+  }
+  assert.ok(client.inputSeq >= 0, 'seq не отрицательный');
+
+  T.handleMessage(client, { type: 'input', mx: '0.5', my: 7, faceX: 'нет', faceY: 1e9, seq: 42 });
+  assert.strictEqual(client.lastInput.mx, 0.5);
+  assert.strictEqual(client.lastInput.my, 1, 'my зажат в 1');
+  assert.strictEqual(client.lastInput.faceX, 0, 'нечисло → 0');
+  assert.strictEqual(client.lastInput.faceY, 1, '1e9 зажат в 1');
+  assert.strictEqual(client.inputSeq, 42);
+});

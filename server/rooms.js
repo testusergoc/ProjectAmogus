@@ -112,6 +112,53 @@ function makeClient(conn, hello) {
 }
 
 /* =========================================================
+ *  Валидация клиентского ввода
+ * ========================================================= */
+
+/**
+ * Конечное число в диапазоне. `Number(x) || 0` не годится: Infinity
+ * остаётся Infinity (он truthy), поэтому проверка `isFinite` обязательна.
+ */
+function finiteIn(value, min, max, fallback) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  if (n < min) return min;
+  if (n > max) return max;
+  return n;
+}
+
+/** Вектор взгляда: конечные числа, зажатые по модулю в [-1, 1]. */
+function cleanAxis(value) {
+  return finiteIn(value, -1, 1, 0);
+}
+
+const CHAT_WINDOW = 30;        // сколько строк истории хранит и отдаёт комната
+const CHAT_BURST = 5;          // запас токенов на всплеск
+const CHAT_PER_SECOND = 2;     // устойчивая скорость после всплеска
+
+/**
+ * Токен-бакет на клиента: без него цикл `send({type:'chat'})` держит
+ * event loop и память процесса занятыми бесконечно.
+ */
+function takeChatToken(client, now) {
+  const t = now == null ? Date.now() : now;
+  const bucket = client.chatBucket || (client.chatBucket = { tokens: CHAT_BURST, at: t });
+  const elapsed = Math.max(0, t - bucket.at) / 1000;
+  bucket.tokens = Math.min(CHAT_BURST, bucket.tokens + elapsed * CHAT_PER_SECOND);
+  bucket.at = t;
+  if (bucket.tokens < 1) return false;
+  bucket.tokens -= 1;
+  return true;
+}
+
+/** История чата хранится скользящим окном, а не всем, что прислали. */
+function pushChat(list, entry) {
+  list.push(entry);
+  if (list.length > CHAT_WINDOW) list.splice(0, list.length - CHAT_WINDOW);
+  return list;
+}
+
+/* =========================================================
  *  Комнаты
  * ========================================================= */
 function createRoom(hostClient, opts) {
@@ -520,11 +567,13 @@ function handleMessage(client, msg) {
       if (room.match && (!speaker || !speaker.alive)) break;
       const text = String(msg.text || '').trim().slice(0, 140);
       if (!text) break;
-      room.chat.push({ fromId: client.id, name: client.name, text, at: Date.now() });
+      // Флуд отбрасываем молча: клиенту нечего чинить, а сервер не тонет.
+      if (!takeChatToken(client)) break;
+      pushChat(room.chat, { fromId: client.id, name: client.name, text, at: Date.now() });
       if (room.state === 'lobby') refreshLobby(room);
       else if (room.match && room.match.state === M.STATE.MEETING) {
         const m = room.match.meeting;
-        if (m) m.chat.push({ fromId: client.id, text, name: client.name });
+        if (m) pushChat(m.chat, { fromId: client.id, text, name: client.name });
       }
       if (room.state !== 'lobby') broadcast(room, { type: 'chat', fromId: client.id, name: client.name, text });
       break;
@@ -532,14 +581,15 @@ function handleMessage(client, msg) {
     case 'input': {
       const room = client.room;
       if (!room || !room.match) break;
-      const mx = Number(msg.mx) || 0, my = Number(msg.my) || 0;
+      // Раньше mx/my зажимались, а faceX/faceY — нет: Infinity проходил
+      // в снапшот, оттуда в рендер и ломал картинку всем в комнате.
       client.lastInput = {
-        mx: Math.max(-1, Math.min(1, mx)),
-        my: Math.max(-1, Math.min(1, my)),
-        faceX: Number(msg.faceX) || 0,
-        faceY: Number(msg.faceY) || 0,
+        mx: cleanAxis(msg.mx),
+        my: cleanAxis(msg.my),
+        faceX: cleanAxis(msg.faceX),
+        faceY: finiteIn(msg.faceY, -1, 1, 1),
       };
-      client.inputSeq = msg.seq || 0;
+      client.inputSeq = finiteIn(msg.seq, 0, Number.MAX_SAFE_INTEGER, client.inputSeq);
       break;
     }
     case 'action':
