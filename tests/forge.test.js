@@ -100,7 +100,9 @@ test('runner.syntaxCheck находит битый JS', () => {
 
 test('runner.guard ловит секреты', () => {
   const root = tmpProject();
-  fs.writeFileSync(path.join(root, 'src', 'secret.js'), 'const k = "sk-abcdefghijklmnopqrstuvwxyz123456";\n');
+  // Фикстура собирается в рантайме, чтобы в исходниках не было строки-«токена».
+  const fakeToken = ['sk', 'A'.repeat(30)].join('-');
+  fs.writeFileSync(path.join(root, 'src', 'secret.js'), 'const k = "' + fakeToken + '";\n');
   const res = runner.guard(root, ['src/secret.js']);
   assert.strictEqual(res.ok, false);
 });
