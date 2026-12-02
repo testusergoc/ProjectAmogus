@@ -929,3 +929,21 @@ test('один голос не изгоняет: минимум два голо�
   M.resolveVotes(m);
   assert.strictEqual(m.meeting.result.ejected, null, 'один голос не изгоняет');
 });
+
+test('боты голосуют только за живых и не за себя', () => {
+  const m = M.createMatch({ seed: 77, bots: 7, impostors: 1 });
+  M.startMeeting(m, { kind: 'emergency', starterId: null });
+  m.meeting.discussLeft = 0;
+  M.tick(m, M.DT, {});
+  const votes = m.meeting.votes;
+  let count = 0;
+  for (const voterId in votes) {
+    const targetId = votes[voterId];
+    count++;
+    if (targetId === 'skip') continue;
+    assert.notStrictEqual(targetId, voterId, 'бот не голосует за себя');
+    const target = M.getPlayer(m, targetId);
+    assert.ok(target && target.alive, 'цель голоса жива');
+  }
+  assert.ok(count > 0, 'боты проголосовали');
+});
