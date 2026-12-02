@@ -458,10 +458,12 @@ test('победа по заданиям достижима после убий�
   assert.ok(total > 0);
 
   // Двое погибают: их задания больше не должны висеть в счёте.
+  // Трупы не оставляем: иначе бот рядом может начать собрание, и проверка
+  // победы по заданиям сменится состоянием meeting. Тест не про отчёты.
   for (const p of crew.slice(0, 2)) {
     p.alive = false;
-    p.corpseX = p.body.x;
-    p.corpseY = p.body.y;
+    p.corpseX = null;
+    p.corpseY = null;
   }
   const perPlayer = crew[0].tasks.length;
   assert.strictEqual(M.countTasksTotal(m), total - 2 * perPlayer,
@@ -830,10 +832,16 @@ test('матч: мёртвый игрок летает призраком скв
   const from = { x: me.body.x, y: me.body.y };
   // Толкаем призрака по всем четырём направлениям: коридор может кончиться
   // через 50 px, а сквозь мебель призрак проходит.
+  // Считаем пройденный путь, а не смещение: четыре равных отрезка могут
+  // вернуть призрака в стартовую точку, и тогда смещение ложно равно нулю.
+  let moved = 0;
   for (const dir of [{ mx: 1, my: 0 }, { mx: 0, my: 1 }, { mx: -1, my: 0 }, { mx: 0, my: -1 }]) {
-    for (let i = 0; i < 60; i++) VP.match.tick(m, VP.match.DT, { [me.id]: dir });
+    for (let i = 0; i < 60; i++) {
+      const px = me.body.x, py = me.body.y;
+      VP.match.tick(m, VP.match.DT, { [me.id]: dir });
+      moved += Math.hypot(me.body.x - px, me.body.y - py);
+    }
   }
-  const moved = Math.hypot(me.body.x - from.x, me.body.y - from.y);
   assert.ok(moved > 20, 'призрак сдвинулся с места: ' + moved.toFixed(1) + ' px');
   // За 4 секунды призрак может пролететь не больше 4 * ghostSpeed.
   assert.ok(moved <= 4 * VP.data.BALANCE.ghostSpeed + 1, 'не быстрее своей скорости: ' + moved.toFixed(1));
