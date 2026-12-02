@@ -628,7 +628,7 @@
     const m = match.meeting;
     if (!m || m.phase !== 'vote') return false;
     const voter = getPlayer(match, voterId);
-    if (!voter || (!voter.alive && !match.meeting.allowDead)) return false;
+    if (!voter || !voter.alive) return false;
     if (voter.deadVoted) return false;
     if (targetId) {
       const target = getPlayer(match, targetId);
