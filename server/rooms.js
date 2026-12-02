@@ -406,9 +406,10 @@ function handleEvent(room, match, ev, out) {
       out.push({ type: 'vent', toImpostors: true, enter: ev.enter });
       break;
     case 'gameOver': {
-      out.push({ type: 'gameOver', toAll: true, winner: ev.winner, reason: ev.reason });
       const impostors = match.players.filter((p) => p.isImpostor).map((p) => ({ id: p.id, name: p.name, alive: p.alive }));
-      out.push({ type: 'reveal', toAll: true, impostors, players: match.players.map((p) => ({ id: p.id, name: p.name, role: p.isImpostor ? 'impostor' : 'crew', alive: p.alive })) });
+      // reveal раньше gameOver: клиент успевает сохранить роли до показа экрана.
+      out.push({ type: 'reveal', toAll: true, impostors, players: match.players.map((p) => ({ id: p.id, name: p.name, colorId: p.colorId, role: p.isImpostor ? 'impostor' : 'crew', alive: p.alive })) });
+      out.push({ type: 'gameOver', toAll: true, winner: ev.winner, reason: ev.reason });
       break;
     }
     case 'disconnect':

@@ -205,3 +205,20 @@ test('сервер не даёт включить двух саботажник�
     rooms.rooms.delete('SMALL');
   }
 });
+
+test('снапшот конца матча отдаёт winner и reason', () => {
+  const match = globalThis.VP.match.createMatch({ seed: 94, bots: 4, impostors: 1 });
+  globalThis.VP.match.beginRound(match);
+  globalThis.VP.match.endGame(match, 'crew', 'tasks');
+  const snap = globalThis.VP.serialize.buildSnapshot(match, match.players[0].id);
+  assert.deepStrictEqual(snap.result, { winner: 'crew', reason: 'tasks' });
+});
+
+test('gameOver отправляет reveal до gameOver и с цветами', () => {
+  const match = globalThis.VP.match.createMatch({ seed: 95, bots: 4, impostors: 1 });
+  const out = [];
+  T.handleEvent(null, match, { type: 'gameOver', winner: 'crew', reason: 'tasks' }, out);
+  assert.strictEqual(out[0].type, 'reveal', 'роли приходят раньше итога');
+  assert.strictEqual(out[1].type, 'gameOver');
+  assert.ok(out[0].players.every((p) => p.colorId), 'у ролей есть цвет для финальных чипов');
+});
