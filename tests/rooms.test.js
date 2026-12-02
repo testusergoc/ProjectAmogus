@@ -518,3 +518,50 @@ test('tickRoom закрывает комнату, из которой вышли
   assert.strictEqual(room.state, 'lobby', 'комната вернулась в лобби');
   assert.strictEqual(rooms.rooms.has(code), false, 'комната удалена из реестра');
 });
+
+test('сервер ограничивает частоту действий клиента', () => {
+  const client = fakeClient('u-rate', 'Хост');
+  const room = makeRoom([client]);
+  client.room = room;
+  T.startRoom(room);
+  if (room.tickHandle) clearInterval(room.tickHandle);
+  room.match.state = globalThis.VP.match.STATE.PLAY;
+  client.msgs.length = 0;
+
+  for (let i = 0; i < 21; i++) {
+    T.handleMessage(client, { type: 'action', action: { type: 'taskProgress', uid: 'none', progress: 0.5 } });
+  }
+  assert.ok(client.msgs.some((m) => m.type === 'actionRateLimited'), 'пришёл actionRateLimited');
+});
+
+test('сервер отклоняет мусорные действия до ядра', () => {
+  const client = fakeClient('u-bad', 'Хост');
+  const room = makeRoom([client]);
+  client.room = room;
+  T.startRoom(room);
+  if (room.tickHandle) clearInterval(room.tickHandle);
+  const match = room.match;
+  match.state = globalThis.VP.match.STATE.PLAY;
+
+  const crew = match.players.find((p) => !p.isImpostor && p.alive);
+  const crewClient = fakeClient(crew.id, crew.name);
+  crewClient.room = room;
+  crewClient.msgs.length = 0;
+  T.handleMessage(crewClient, { type: 'action', action: { type: 'sabotage', kind: 'lights' } });
+  assert.ok(crewClient.msgs.some((m) => m.type === 'actionFailed'), 'экипаж не саботирует');
+
+  const badPad = fakeClient(crew.id, crew.name);
+  badPad.room = room;
+  T.handleMessage(badPad, { type: 'action', action: { type: 'reactorPad', index: 7, holding: true } });
+  assert.ok(badPad.msgs.some((m) => m.type === 'actionFailed'), 'плохой index отклонён');
+
+  const badO2 = fakeClient(crew.id, crew.name);
+  badO2.room = room;
+  T.handleMessage(badO2, { type: 'action', action: { type: 'o2Solve', pointId: 42, code: {} } });
+  assert.ok(badO2.msgs.some((m) => m.type === 'actionFailed'), 'плохой o2Solve отклонён');
+
+  const badProgress = fakeClient(crew.id, crew.name);
+  badProgress.room = room;
+  T.handleMessage(badProgress, { type: 'action', action: { type: 'taskProgress', uid: 't', progress: Infinity } });
+  assert.ok(badProgress.msgs.some((m) => m.type === 'actionFailed'), 'Infinity отклонён');
+});
