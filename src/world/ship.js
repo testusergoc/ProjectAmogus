@@ -203,15 +203,27 @@
     for (const b of SHIP.blockers) if (rectContains(b, x, y)) return true;
     return isDoorBlocked(x, y, closedDoors) != null;
   }
+  // Направления вокруг тела: isFree зовётся десятки раз за тик (движение игрока,
+  // ботов, поиск маршрута), а тригонометрия на каждую точку — лишняя работа.
+  function unitRing(count) {
+    const out = [];
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2;
+      out.push({ c: Math.cos(a), s: Math.sin(a) });
+    }
+    return out;
+  }
+  const RING8 = unitRing(8);
+  const RING16 = unitRing(16);
+
   /** Полностью ли свободна точка для существа радиуса r. */
   function isFree(x, y, radius, closedDoors) {
     const r = radius || 0;
     if (r <= 0) return onFloor(x, y) && !inBlocker(x, y, closedDoors);
     // центр + 8 точек по окружности
     if (!onFloor(x, y) || inBlocker(x, y, closedDoors)) return false;
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2;
-      const px = x + Math.cos(a) * r, py = y + Math.sin(a) * r;
+    for (let i = 0; i < RING8.length; i++) {
+      const px = x + RING8[i].c * r, py = y + RING8[i].s * r;
       if (!onFloor(px, py) || inBlocker(px, py, closedDoors)) return false;
     }
     return true;
@@ -222,9 +234,8 @@
     if (isFree(x, y, radius)) return { x, y };
     for (let ring = 1; ring <= 40; ring++) {
       const rad = ring * 6;
-      for (let i = 0; i < 16; i++) {
-        const a = (i / 16) * Math.PI * 2;
-        const px = x + Math.cos(a) * rad, py = y + Math.sin(a) * rad;
+      for (let i = 0; i < RING16.length; i++) {
+        const px = x + RING16[i].c * rad, py = y + RING16[i].s * rad;
         if (isFree(px, py, radius)) return { x: px, y: py };
       }
     }
