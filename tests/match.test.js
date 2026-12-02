@@ -812,3 +812,84 @@ test('матч: мёртвый не может убивать, выполнят�
   assert.strictEqual(VP.match.tryKill(m, me), false, 'tryKill для мёртвого отклонён');
   assert.strictEqual(VP.match.action(m, me.id, { type: 'taskComplete', uid: 'x-0' }).ok, false, 'призрак не выполняет задания');
 });
+
+/* ============================================================
+ *  Роль «Инженер»: быстрый ремонт систем.
+ * ============================================================ */
+
+test('матч: ровно один инженер в экипаже и он не саботажник', () => {
+  for (let seed = 1; seed <= 12; seed++) {
+    const m = makeMatch({ seed, bots: 7, impostors: 1 });
+    M.beginRound(m);
+    const engs = m.players.filter((p) => p.role === VP.data.ROLE.ENGINEER);
+    assert.strictEqual(engs.length, 1, 'seed ' + seed + ': один инженер');
+    assert.strictEqual(engs[0].isImpostor, false, 'seed ' + seed + ': инженер не саботажник');
+    assert.strictEqual(m.engineerIds.length, 1, 'seed ' + seed + ': id инженера в матче');
+  }
+});
+
+test('матч: маленький экипаж играет без инженера', () => {
+  const m = makeMatch({ seed: 4, bots: 2, impostors: 1 });
+  M.beginRound(m);
+  assert.strictEqual(m.players.filter((p) => p.role === VP.data.ROLE.ENGINEER).length, 0, 'инженер не появляется на 3 игроках');
+});
+
+test('матч: инженер чинит свет из любого места, обычный — только у щитка', () => {
+  const m = makeMatch({ seed: 5, bots: 7, impostors: 1 });
+  M.beginRound(m);
+  m.state = M.STATE.PLAY;
+  const eng = m.players.find((p) => p.role === VP.data.ROLE.ENGINEER);
+  const crew = m.players.find((p) => p.role === VP.data.ROLE.CREW && p.alive);
+  const pt = VP.ship.sabotagePoints.lights;
+
+  m.sabotage.active = 'lights'; m.sabotage.timer = 20;
+  eng.body.x = 5; eng.body.y = 5;
+  assert.strictEqual(M.fixLights(m, eng), true, 'инженер чинит издалека');
+  assert.strictEqual(m.sabotage.active, null, 'свет восстановлен');
+
+  m.sabotage.active = 'lights'; m.sabotage.timer = 20;
+  crew.body.x = 5; crew.body.y = 5;
+  assert.strictEqual(M.fixLights(m, crew), false, 'обычный издалека не чинит');
+  crew.body.x = pt.x; crew.body.y = pt.y;
+  assert.strictEqual(M.fixLights(m, crew), true, 'обычный чинит у щитка');
+});
+
+test('матч: инженер стабилизирует реактор в одиночку, обычный — нет', () => {
+  const pad = VP.ship.reactorPads[0];
+  const m = makeMatch({ seed: 6, bots: 7, impostors: 1 });
+  M.beginRound(m);
+  m.state = M.STATE.PLAY;
+  const eng = m.players.find((p) => p.role === VP.data.ROLE.ENGINEER);
+  m.sabotage.active = 'reactor'; m.sabotage.timer = 40;
+  eng.body.x = pad.x; eng.body.y = pad.y;
+  assert.strictEqual(M.setReactorPad(m, eng, 0, true), true, 'инженер взялся за панель');
+  for (let i = 0; i < Math.round(VP.data.BALANCE.engineerHoldTime * 60) + 6 && m.sabotage.active; i++) {
+    M.tick(m, M.DT, {});
+  }
+  assert.strictEqual(m.sabotage.active, null, 'реактор стабилизирован одним инженером');
+
+  // Обычный член экипажа с одной панелью реактор не спасёт. Ботов убираем
+  // с корабля: иначе кто-то из них встанет на вторую панель и тест соврёт.
+  const m2 = makeMatch({ seed: 6, bots: 7, impostors: 1 });
+  M.beginRound(m2);
+  m2.state = M.STATE.PLAY;
+  for (const p of m2.players) if (p.bot) p.alive = false;
+  const crew = m2.players.find((p) => p.role === VP.data.ROLE.CREW);
+  m2.sabotage.active = 'reactor'; m2.sabotage.timer = 40;
+  crew.body.x = pad.x; crew.body.y = pad.y;
+  M.setReactorPad(m2, crew, 0, true);
+  for (let i = 0; i < 120 && m2.sabotage.active === 'reactor'; i++) M.tick(m2, M.DT, {});
+  assert.strictEqual(m2.sabotage.active, 'reactor', 'обычному нужен напарник');
+});
+
+test('матч: роль инженера видна в снапшоте, роль импостера — нет', () => {
+  const m = makeMatch({ seed: 7, bots: 7, impostors: 1 });
+  M.beginRound(m);
+  m.state = M.STATE.PLAY;
+  const eng = m.players.find((p) => p.role === VP.data.ROLE.ENGINEER);
+  const imp = m.players.find((p) => p.isImpostor);
+  const viewer = m.players.find((p) => !p.isImpostor && p !== eng);
+  const snap = M.serializeFor(m, viewer.id);
+  assert.strictEqual(snap.players.find((p) => p.id === eng.id).role, 'engineer', 'инженер раскрыт всем');
+  assert.strictEqual(snap.players.find((p) => p.id === imp.id).role, 'unknown', 'импостер скрыт');
+});

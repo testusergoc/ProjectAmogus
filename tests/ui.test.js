@@ -521,3 +521,31 @@ test('клиент: убитый игрок становится призрак�
   assert.ok(hint.textContent.includes('ПРИЗРАК'), 'текст подсказки про призрака');
   assert.ok(window.document.getElementById('btnKill').classList.contains('hidden-btn'), 'кнопки действий скрыты');
 });
+
+test('клиент: карточка и метка роли показывают инженера', { skip: !JSDOM && 'jsdom не установлен' }, (t) => {
+  const { window, errors } = bootClient(t);
+  assert.deepStrictEqual(errors, []);
+  const ui = window.VP.game.ui;
+  const doc = window.document;
+
+  ui.role = 'engineer';
+  ui.setRoleTag(false);
+  assert.strictEqual(doc.getElementById('roleTag').textContent, 'ИНЖЕНЕР', 'метка роли');
+  assert.ok(doc.getElementById('roleTag').classList.contains('engineer'), 'метка покрашена как инженер');
+  assert.ok(!doc.getElementById('roleTag').classList.contains('impostor'), 'не импостер');
+
+  ui.showRole('engineer', [], () => {});
+  assert.strictEqual(doc.getElementById('roleName').textContent, 'ИНЖЕНЕР', 'заголовок карточки');
+  assert.ok(doc.getElementById('roleCard').classList.contains('engineer'), 'карточка в стиле инженера');
+  assert.strictEqual(doc.getElementById('roleCard').classList.contains('impostor'), false, 'не красная');
+  assert.ok(doc.getElementById('roleDesc').textContent.length > 10, 'описание роли заполнено');
+
+  // Обычный экипаж и саботажник остаются как были.
+  ui.role = 'crew';
+  ui.setRoleTag(false);
+  assert.strictEqual(doc.getElementById('roleTag').textContent, 'ЭКИПАЖ');
+  ui.showRole('impostor', [], () => {});
+  assert.strictEqual(doc.getElementById('roleName').textContent, 'САБОТАЖНИК');
+  assert.ok(doc.getElementById('roleCard').classList.contains('impostor'));
+  assert.ok(!doc.getElementById('roleCard').classList.contains('engineer'), 'класс инженера снят');
+});

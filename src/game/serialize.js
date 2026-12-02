@@ -23,7 +23,11 @@
       walkPhase: Math.round((p.body.walkPhase || 0) * 100) / 100,
       moving: !!p.body.moving,
       alive: !!p.alive,
-      role: reveal ? (p.isImpostor ? 'impostor' : 'crew') : 'unknown',
+      // Инженер виден всем: это не тайная роль, а полезная информация
+      // для экипажа (кто чинит) и для саботажника (кого убивать первым).
+      role: p.isImpostor
+        ? (reveal ? 'impostor' : 'unknown')
+        : (p.role === VP.data.ROLE.ENGINEER ? 'engineer' : (reveal ? 'crew' : 'unknown')),
       venting: viewer && p.id === viewer.id ? !!p.venting : false,
       hidden: !!p.venting && !(viewer && p.id === viewer.id),
       corpseX: p.alive ? null : Math.round(p.corpseX),

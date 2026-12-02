@@ -197,12 +197,14 @@
     startLoop();
     const partners = match.players.filter((p) => p.isImpostor && p !== me).map((p) => p.name);
     ui.showScreen('game');
+    const role = roleOf(me);
+    ui.role = role;
     ui.setRoleTag(S.isImpostor);
     ui.hideEnd();
     ui.hideMeeting();
     ui.hideEject();
     processMatchEvents(match, true);
-    ui.showRole(S.isImpostor ? 'impostor' : 'crew', partners, () => {
+    ui.showRole(role, partners, () => {
       S.gameActive = true;
       M.beginRound(match);
       ui.toast(S.isImpostor ? 'Вы — саботажник. Убивайте и ломайте системы.' : 'Смена началась. Выполните задания.', S.isImpostor ? 'bad' : 'good', 3400);
@@ -313,6 +315,13 @@
     net.connect();
   }
 
+  /** Роль локального игрока для карточки и метки: импостер / инженер / экипаж. */
+  function roleOf(player) {
+    if (!player) return 'crew';
+    if (player.isImpostor) return 'impostor';
+    return player.role === 'engineer' ? 'engineer' : 'crew';
+  }
+
   function onGameStart(m) {
     S.mode = 'online';
     S.youId = m.youId;
@@ -340,7 +349,10 @@
     ui.setRoleTag(S.isImpostor);
     ui.hideEnd(); ui.hideMeeting(); ui.hideEject();
     const partners = S.isImpostor ? (m.impostors || []) : [];
-    ui.showRole(S.isImpostor ? 'impostor' : 'crew', partners, () => {
+    // Роль берём из снапшота: инженер — не тайная роль и приходит всем.
+    const mine = (S.snap && (S.snap.players || []).find((p) => p.id === S.youId)) || null;
+    ui.role = S.isImpostor ? 'impostor' : (mine && mine.role) || 'crew';
+    ui.showRole(ui.role, partners, () => {
       S.gameActive = true;
       if (S.ghost) { renderer.cam.x = S.ghost.x; renderer.cam.y = S.ghost.y; }
     });

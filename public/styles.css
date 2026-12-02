@@ -277,6 +277,8 @@ label input { margin-top: 6px; letter-spacing: 0; text-transform: none; color: v
 }
 .role-tag.impostor { color: #ffd6dc; border-color: rgba(255,90,110,0.5); background: rgba(255,90,110,0.12); }
 .role-tag.ghost { color: #cfe9ff; border-color: rgba(140,200,255,0.45); background: rgba(140,200,255,0.1); }
+.role-tag.engineer { color: #ffe9b0; border-color: rgba(255,209,102,0.5); background: rgba(255,209,102,0.12); }
+.role-card.engineer .role-name { color: #ffd166; }
 
 /* Подсказка для мёртвого: управление остаётся, но действия недоступны. */
 .ghost-hint {

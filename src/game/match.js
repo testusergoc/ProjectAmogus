@@ -198,6 +198,17 @@
       p.isImpostor = impostors.indexOf(p) !== -1;
       p.role = p.isImpostor ? VP.data.ROLE.IMPOSTOR : VP.data.ROLE.CREW;
     }
+    // Инженер — один на команду, только если экипажа хватает на нормальную
+    // игру (иначе роль просто не появляется). Он не импостер по определению.
+    const crewPool = pool.filter((p) => !p.isImpostor);
+    const wantEngineer = crewPool.length >= 3 && !match.settings.noEngineer;
+    if (wantEngineer) {
+      const eng = crewPool[0];
+      eng.role = VP.data.ROLE.ENGINEER;
+      match.engineerIds = [eng.id];
+    } else {
+      match.engineerIds = [];
+    }
     // Саботажник не может быть единственным «боеспособным» — норм, роли уже выданы.
     match.impostorIds = impostors.map((p) => p.id);
   }
@@ -573,6 +584,16 @@
     pushEvent(match, { type: 'sabotageFixed', kind });
   }
 
+  /** Инженер: быстрый ремонт систем. */
+  function isEngineer(p) {
+    return !!(p && p.role === VP.data.ROLE.ENGINEER && !p.isImpostor);
+  }
+
+  /** Сколько секунд нужно держать панель/щиток этому игроку. */
+  function repairHoldTime(p) {
+    return isEngineer(p) ? B.engineerHoldTime : B.crewHoldTime;
+  }
+
   /** Удержание реакторной панели: p держит панель index. */
   function setReactorPad(match, p, index, holding) {
     if (match.state !== STATE.PLAY || match.sabotage.active !== 'reactor' || !p.alive) return false;
@@ -584,6 +605,17 @@
     match.sabotage.pads[index] = !!(holding && near);
     if (match.sabotage.pads[0] && match.sabotage.pads[1]) {
       clearSabotage(match);
+    } else if (holding && near && isEngineer(p)) {
+      // Инженер в одиночку запускает аварийный контур: держит панель
+      // engineerHoldTime — и реактор стабилизирован без напарника.
+      p.ai.repairHold = (p.ai.repairHold || 0) + (match._dt || DT);
+      if (p.ai.repairHold >= B.engineerHoldTime) {
+        p.ai.repairHold = 0;
+        pushEvent(match, { type: 'lightsFixed', playerId: p.id, fast: true });
+        clearSabotage(match);
+      }
+    } else {
+      p.ai.repairHold = 0;
     }
     return true;
   }
@@ -613,9 +645,10 @@
   function fixLights(match, p) {
     if (!p || !p.alive || match.state !== STATE.PLAY || match.sabotage.active !== 'lights') return false;
     const pt = ship.sabotagePoints.lights;
-    if (Math.hypot(pt.x - p.body.x, pt.y - p.body.y) > 70) return false;
+    // Инженер чинит свет из любого места: это его профильное умение.
+    if (!isEngineer(p) && Math.hypot(pt.x - p.body.x, pt.y - p.body.y) > 70) return false;
     match.sabotage.fixed.lights = true;
-    pushEvent(match, { type: 'lightsFixed', playerId: p.id });
+    pushEvent(match, { type: 'lightsFixed', playerId: p.id, fast: isEngineer(p) });
     clearSabotage(match);
     return true;
   }
@@ -1385,7 +1418,7 @@
     aliveCrew, aliveImpostors, countTasksTotal, countTasksDone,
     tryKill, tryReport, isLightsOut, nearestCorpse, canVent, tryMove,
     castVote, useEmergency, startMeeting, resolveVotes, sendMeetingChat,
-    setReactorPad, fixLights, solveO2, enterO2,
+    setReactorPad, fixLights, solveO2, enterO2, isEngineer, repairHoldTime,
     SABOTAGES: VP.data.SABOTAGES,
     setHost, beginRound, serializeFor, eventsSplice, pushEvent, setState, endGame,
   };
