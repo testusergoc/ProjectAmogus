@@ -97,8 +97,20 @@
       VP.net.send({ type: 'settings', [key]: val });
     },
     onChat: (text) => {
-      if (S.mode === 'online') VP.net.send({ type: 'chat', text });
-      else ui.logChat('Вы', text);
+      if (S.mode === 'online') { VP.net.send({ type: 'chat', text }); return; }
+      // Локальная игра: собрание ведёт ядро матча, сервера нет —
+      // раньше реплика падала только в закадровый лог, и в окне
+      // собрания её не было видно ни игроку, ни ботам.
+      if (S.match && S.match.state === M.STATE.MEETING && M.sendMeetingChat(S.match, 'me', text)) {
+        const data = buildLocalMeeting(S.match);
+        if (ui.meetingData) {
+          ui.meetingData.chat = data.chat;
+          ui.renderMeetingChat(data.chat);
+        }
+        ui.logChat('Вы', text);
+        return;
+      }
+      ui.logChat('Вы', text);
     },
     onHudAction: (name) => handleHudAction(name),
     onVote: (targetId) => {
@@ -349,7 +361,14 @@
     }
     if (m.state === 'eject' && !S.ejectShown) {
       S.ejectShown = true;
+      // Та же причина, что и в локальной игре: meetingData не сбрасывался.
+      if (ui.meetingData) ui.hideMeeting();
       ui.showEject(S.ejectData || { ejected: false }, () => { S.ejectData = null; });
+    }
+    if (m.state === 'play' && S.ejectShown) {
+      S.ejectShown = false;
+      ui.hideEject();
+      if (ui.meetingData) ui.hideMeeting();
     }
     if (m.state === 'end' && !S.endShown) {
       S.endShown = true;
@@ -861,6 +880,10 @@
     }
     // Выброс
     if (match.state === M.STATE.EJECT) {
+      // Без hideMeeting управление оставалось заблокированным: localTick
+      // проверяет ui.meetingData, а его сбрасывает только «конец собрания»,
+      // которого при переходе в выброс не приходит.
+      if (ui.meetingData) ui.hideMeeting();
       if (!S.ejectShown) {
         S.ejectShown = true;
         const data = S.ejectData || { ejected: false };
@@ -868,6 +891,10 @@
       }
     } else if (match.state === M.STATE.PLAY) {
       S.ejectShown = false;
+      if (ui.meetingData) ui.hideMeeting();
+      // Экран выброса держится своей анимацией; при возврате в игру его
+      // нужно снять, иначе он висит поверх и блокирует клики.
+      ui.hideEject();
     }
     // Звук шагов
     if (me && me.alive && me.body.moving && match.state === M.STATE.PLAY) {
@@ -885,7 +912,7 @@
       victimId: m.victimId,
       phase: m.phase,
       timeLeft: m.phase === 'discuss' ? m.discussLeft : m.timeLeft,
-      chat: m.chat.map((c) => ({ fromId: c.fromId, text: c.text, name: (M.getPlayer(match, c.fromId) || {}).name })),
+      chat: m.chat.map((c) => ({ fromId: c.fromId, text: c.text, name: c.name || (M.getPlayer(match, c.fromId) || {}).name })),
       votes: { ...m.votes },
       myVote: m.votes.me || null,
       youId: 'me',
@@ -1299,6 +1326,14 @@
     get state() { return S; },
     startLocal, localAction, handleHudAction, buildView, computeCanDo, openTaskByPoint,
     showEnd, showEndFromSnap, renderer, ui, startReactorHold,
+    // Для тестов: один кадр игрового цикла без requestAnimationFrame.
+    // Явный шаг: передаём накопленное время, а не now — frame() считает
+    // dt как разницу с S.lastFrame.
+    stepFrame: (dt) => {
+      const step = dt == null ? 0.01667 : dt;
+      S.lastFrame -= step * 1000;
+      frame(performance.now());
+    },
   };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
