@@ -659,3 +659,24 @@ test('онлайн: переподключение возвращает игро
   assert.strictEqual(p.disconnected, false, 'игрок снова подключён');
   T.handleMessage(c2, { type: 'leave' });
 });
+
+test('resume забирает сессию, даже если старый сокет ещё не закрылся', () => {
+  const c1 = fakeClient('u1', 'Хост');
+  c1.token = 'tok-race-1';
+  T.handleMessage(c1, { type: 'create' });
+  const room = c1.room;
+  const session = c1.msgs.find((m) => m.type === 'session');
+  T.startRoom(room);
+  if (room.tickHandle) clearInterval(room.tickHandle);
+
+  const oldConn = c1.conn;
+  oldConn.close = () => { oldConn.closed = true; };
+  const c2 = fakeClient('tmp', 'Хост');
+  c2.token = 'tok-race-2';
+  // c1.disconnected ещё false: имитируем гонку close/resume.
+  T.handleMessage(c2, { type: 'resume', token: session.token });
+  assert.strictEqual(c2.id, c1.id);
+  assert.ok(c2.msgs.some((m) => m.type === 'gameStart' && m.resumed));
+  assert.strictEqual(oldConn.closed, true, 'старый сокет закрыт');
+  T.handleMessage(c2, { type: 'leave' });
+});
