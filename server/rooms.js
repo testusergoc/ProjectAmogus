@@ -192,7 +192,7 @@ function startRoom(room) {
     if (!slot) return;
     slot.id = c.id;
     slot.bot = false;
-    slot.local = i === 0;
+    slot.local = c.id === room.hostId;
     slot.name = c.name;
     const col = VP.data.COLORS.find((x) => x.id === c.colorId);
     if (col) applyColor(slot, col, match);
@@ -253,7 +253,12 @@ function serializeFullMatch(match, viewerId) {
 }
 
 function serializeSabotage(match) { return VP.serialize.serializeSabotage(match); }
-function serializeMeeting(match) { return VP.serialize.serializeMeeting(match); }
+function serializeMeeting(match, viewerId) { return VP.serialize.serializeMeeting(match, viewerId); }
+
+function filterEventsFor(events, match, viewerId) {
+  const viewer = viewerId ? M.getPlayer(match, viewerId) : null;
+  return events.filter((m) => m.toAll || (m.toId && m.toId === viewerId) || (m.toImpostors && viewer && viewer.isImpostor));
+}
 
 function tickRoom(room) {
   const match = room.match;
@@ -286,8 +291,8 @@ function tickRoom(room) {
         tasksTotal: M.countTasksTotal(match),
         players: match.players.map((p) => VP.serialize.serializePlayer(p, match, viewer, showAll)),
         sabotage: serializeSabotage(match),
-        meeting: serializeMeeting(match),
-        events: stateMessages.filter((m) => m.toAll || m.toId === c.id || (m.toImpostors && viewer && viewer.isImpostor)),
+        meeting: serializeMeeting(match, c.id),
+        events: filterEventsFor(stateMessages, match, c.id),
       });
     }
   }
@@ -334,7 +339,12 @@ function handleEvent(room, match, ev, out) {
       out.push({ type: 'meeting', toAll: true, kind: 'emergency', starterId: ev.playerId, meeting: serializeMeeting(match) });
       break;
     case 'vote': {
-      out.push({ type: 'voteCast', toAll: true, voterId: ev.voterId, targetId: ev.targetId });
+      const m = match && match.meeting;
+      out.push({
+        type: 'voteCast', toAll: true,
+        votedCount: m ? m.votedCount : 0,
+        tally: m ? VP.serialize.tallyVotes(m.votes) : {},
+      });
       break;
     }
     case 'votingStart':
@@ -389,25 +399,6 @@ function handleEvent(room, match, ev, out) {
     default:
       break;
   }
-}
-
-function serializeMeeting(match) {
-  const m = match.meeting;
-  if (!m) return null;
-  return {
-    kind: m.kind,
-    starterId: m.starterId,
-    victimId: m.victimId,
-    phase: m.phase,
-    timeLeft: Math.round(m.timeLeft * 10) / 10,
-    discussLeft: Math.round(m.discussLeft * 10) / 10,
-    chat: m.chat.map((c) => ({ ...c })),
-    votes: { ...m.votes },
-    votedCount: m.votedCount,
-    result: m.result || null,
-    alive: match.players.filter((p) => p.alive).map((p) => p.id),
-    all: match.players.map((p) => ({ id: p.id, name: p.name, alive: p.alive, colorId: p.colorId, bot: p.bot })),
-  };
 }
 
 function stopRoom(room) {
@@ -587,5 +578,5 @@ function stats() {
 
 module.exports = {
   onConnection, stats, rooms,
-  _test: { startRoom, handleEvent },
+  _test: { startRoom, handleEvent, filterEventsFor },
 };

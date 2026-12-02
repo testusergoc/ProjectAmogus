@@ -1039,19 +1039,22 @@
 
     updateVoteCounts(m) {
       const votes = m.votes || {};
-      const tally = {};
-      for (const v of Object.keys(votes)) {
-        const t = votes[v];
-        if (t === 'skip') continue;
-        tally[t] = (tally[t] || 0) + 1;
+      let tally = m.tally;
+      if (!tally) {
+        tally = {};
+        for (const v of Object.keys(votes)) {
+          const t = votes[v];
+          if (t === 'skip') continue;
+          tally[t] = (tally[t] || 0) + 1;
+        }
       }
+      const totalVotes = m.votedCount || Object.keys(votes).length || Object.values(tally).reduce((a, b) => a + b, 0);
       for (const card of $('voteGrid').children) {
         const pid = card.dataset.pid;
         const n = tally[pid] || 0;
         card.querySelector('.vc-count').textContent = n ? n : '';
         const bar = card.querySelector('.vc-voters');
-        const total = Math.max(1, Object.keys(votes).length);
-        bar.style.width = Math.round((n / total) * 100) + '%';
+        bar.style.width = Math.round((n / Math.max(1, totalVotes)) * 100) + '%';
       }
     }
 
