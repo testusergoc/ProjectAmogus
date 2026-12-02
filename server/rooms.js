@@ -307,21 +307,31 @@ function tickRoom(room) {
 
   if (match.state === M.STATE.END && !room.endHandled) {
     room.endHandled = true;
-    setTimeout(() => {
-      if (room.state !== 'playing') return;
-      room.state = 'lobby';
-      room.endHandled = false;
-      for (const p of match.players) {
-        if (p.bot) continue;
-        const cl = room.clients.find((c) => c.id === p.id);
-        if (cl) cl.ready = false;
-      }
-      if (room.tickHandle) { clearInterval(room.tickHandle); room.tickHandle = null; }
-      room.match = null;
-      refreshLobby(room);
-      broadcast(room, { type: 'backToLobby' });
-    }, 9000);
+    finishRound(room, match, 9000);
   }
+}
+
+/**
+ * Завершает раунд и возвращает комнату в лобби, чтобы можно было играть снова.
+ * delay вынесен параметром: в тестах его можно сделать нулевым.
+ */
+function finishRound(room, match, delay) {
+  setTimeout(() => {
+    if (room.state !== 'playing') return;
+    // Без этой строки комната оставалась в 'playing': лобби рассылалось,
+    // но startRoom() молча выходил, и второй раунд был невозможен.
+    room.state = 'lobby';
+    room.endHandled = false;
+    for (const p of match.players) {
+      if (p.bot) continue;
+      const cl = room.clients.find((c) => c.id === p.id);
+      if (cl) cl.ready = false;
+    }
+    if (room.tickHandle) { clearInterval(room.tickHandle); room.tickHandle = null; }
+    room.match = null;
+    refreshLobby(room);
+    broadcast(room, { type: 'backToLobby' });
+  }, delay == null ? 9000 : delay);
 }
 
 function handleEvent(room, match, ev, out) {
@@ -589,5 +599,5 @@ function stats() {
 
 module.exports = {
   onConnection, stats, rooms,
-  _test: { startRoom, handleMessage, handleEvent, filterEventsFor },
+  _test: { startRoom, handleMessage, handleEvent, filterEventsFor, finishRound },
 };

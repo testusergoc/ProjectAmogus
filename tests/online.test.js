@@ -14,7 +14,7 @@ const path = require('path');
 const { spawn } = require('child_process');
 
 const ROOT = path.join(__dirname, '..');
-const PORT = 8094;
+const PORT = 18094;
 // Глобальный WebSocket появился только в Node 22. На 18/20 тест честно
 // пропускается — серверный код всё равно проверяется в tests/rooms.test.js.
 const HAS_WS = typeof WebSocket === 'function';
@@ -190,3 +190,48 @@ function connectTo(port) {
     ws.addEventListener('error', () => reject(new Error('не удалось подключиться')));
   });
 }
+
+test('онлайн: конец раунда возвращает комнату в лобби', async (t) => {
+  // Сервер в тесте живёт в том же процессе, поэтому комнату можно взять напрямую.
+  const rooms = require(path.join(ROOT, 'server', 'rooms.js'));
+  const T = rooms._test;
+
+  const sent = [];
+  const client = {
+    id: 'host-1',
+    name: 'Хост',
+    colorId: 'red',
+    ready: false,
+    conn: { send: (raw) => sent.push(JSON.parse(raw)), closed: false },
+    room: null,
+  };
+  const room = {
+    code: 'TEST', name: 'Тест', hostId: 'host-1', clients: [client],
+    chat: [], state: 'lobby', settings: { impostors: 1, bots: 3 }, match: null,
+  };
+  rooms.rooms.set('TEST', room);
+  t.after(() => rooms.rooms.delete('TEST'));
+  client.room = room;
+
+  T.startRoom(room);
+  assert.strictEqual(room.state, 'playing');
+  assert.ok(room.match, 'матч создан');
+
+  // Завершаем раунд как это делает tickRoom, но без ожидания 9 секунд.
+  const match = room.match;
+  match.state = 'end';
+  T.finishRound(room, match, 0);
+
+  await new Promise((r) => setTimeout(r, 50));
+  assert.strictEqual(room.state, 'lobby', 'комната вернулась в лобби');
+  assert.strictEqual(room.match, null, 'матч сброшен');
+  assert.ok(sent.some((m) => m.type === 'lobby'), 'лобби разослано');
+  assert.ok(sent.some((m) => m.type === 'backToLobby'), 'клиенту сказано вернуться в лобби');
+
+  // Главное: второй раунд реально стартует.
+  T.startRoom(room);
+  assert.strictEqual(room.state, 'playing', 'второй раунд стартовал');
+  assert.ok(room.match && room.match !== match, 'создан новый матч');
+  if (room.tickHandle) clearInterval(room.tickHandle);
+  room.tickHandle = null;
+});
