@@ -278,3 +278,21 @@ test('taskComplete: отказ ядра не превращается в taskAcc
   assert.strictEqual(t.done, true, 'в игре задание закрывается');
   assert.ok(client.msgs.some((m) => m.type === 'taskAccepted'), 'пришёл taskAccepted');
 });
+
+test('реальный снапшот tickRoom отдаёт result после конца матча', () => {
+  const client = fakeClient('u-end', 'Хост');
+  const room = makeRoom([client]);
+  client.room = room;
+  T.startRoom(room);
+  if (room.tickHandle) clearInterval(room.tickHandle);
+
+  const match = room.match;
+  room.endHandled = true;
+  globalThis.VP.match.endGame(match, 'crew', 'tasks');
+  client.msgs.length = 0;
+  T.tickRoom(room);
+
+  const snap = client.msgs.find((m) => m.type === 'snap');
+  assert.ok(snap, 'снапшот отправлен');
+  assert.deepStrictEqual(snap.result, { winner: 'crew', reason: 'tasks' });
+});
