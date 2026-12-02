@@ -487,3 +487,38 @@ test('выполненные задания мёртвых не приближа
   assert.strictEqual(m.result.winner, 'crew');
   assert.strictEqual(m.result.reason, 'tasks');
 });
+
+test('прогресс задания принимает только конечные числа', () => {
+  const m = M.createMatch({ seed: 98, bots: 4, impostors: 1 });
+  M.beginRound(m);
+  const p = m.players.find((x) => !x.isImpostor && x.alive);
+  const t = p.tasks[0];
+
+  for (const bad of [null, undefined, NaN, {}, 'abc', Infinity]) {
+    const res = M.action(m, p.id, { type: 'taskProgress', uid: t.uid, progress: bad });
+    assert.strictEqual(res.ok, false, 'мусор ' + String(bad) + ' отклонён');
+  }
+  assert.strictEqual(t.progress || 0, 0, 'прогресс не испорчен');
+
+  assert.strictEqual(M.action(m, p.id, { type: 'taskProgress', uid: t.uid, progress: 0.5 }).ok, true);
+  assert.strictEqual(t.progress, 0.5);
+  assert.strictEqual(M.action(m, p.id, { type: 'taskProgress', uid: t.uid, progress: 99 }).ok, true);
+  assert.strictEqual(t.progress, 1, 'значение ограничено единицей');
+});
+
+test('задание нельзя закрыть издалека', () => {
+  const m = M.createMatch({ seed: 99, bots: 4, impostors: 1 });
+  M.beginRound(m);
+  const p = m.players.find((x) => !x.isImpostor && x.alive);
+  const t = p.tasks[0];
+
+  p.body.x = t.x + 400;
+  p.body.y = t.y + 400;
+  assert.strictEqual(M.action(m, p.id, { type: 'taskComplete', uid: t.uid }).ok, false, 'издалека нельзя');
+  assert.strictEqual(t.done, false);
+
+  p.body.x = t.x + 5;
+  p.body.y = t.y + 5;
+  assert.strictEqual(M.action(m, p.id, { type: 'taskComplete', uid: t.uid }).ok, true);
+  assert.strictEqual(t.done, true);
+});

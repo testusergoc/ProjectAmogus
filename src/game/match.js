@@ -766,9 +766,10 @@
   }
 
   function completeTask(match, p, uid) {
-    if (!p || !p.alive) return false;
+    if (!p || !p.alive || match.state !== STATE.PLAY) return false;
     const t = (p.tasks || []).find((x) => x.uid === uid);
     if (!t || t.done) return false;
+    if (Math.hypot((t.x || 0) - p.body.x, (t.y || 0) - p.body.y) > B.taskDistance * 1.35) return false;
     t.done = true;
     t.progress = 1;
     p.stats.tasksDone++;
@@ -782,6 +783,7 @@
     if (!p || !p.alive) return false;
     const t = (p.tasks || []).find((x) => x.uid === uid);
     if (!t || t.done) return false;
+    if (typeof progress !== 'number' || !Number.isFinite(progress)) return false;
     t.progress = U.clamp(progress, 0, 1);
     return true;
   }
