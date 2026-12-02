@@ -58,6 +58,7 @@
 
   function isDown(code) { return !!keys[code]; }
   function consumePresses() { const p = pressOnce.slice(); pressOnce.length = 0; return p; }
+  function consumePress(code) { const i = pressOnce.indexOf(code); if (i >= 0) { pressOnce.splice(i, 1); return true; } return false; }
 
   function setAim(x, y) { aim.x = x; aim.y = y; aim.active = true; }
 
