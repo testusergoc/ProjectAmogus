@@ -531,16 +531,25 @@ function handleAction(client, msg) {
   switch (act.type) {
     case 'kill': case 'report': case 'ventEnter': case 'ventExit': case 'ventNext': case 'ventPrev':
     case 'vote': case 'emergency': {
+      // Server-side validation: player must be alive
+      if (!p.alive && act.type !== 'vote') { send(client, { type: 'actionFailed', action: act.type, reason: msg.reasonSeq }); break; }
       const res = M.action(match, client.id, act);
       if (!res.ok) send(client, { type: 'actionFailed', action: act.type, reason: msg.reasonSeq });
       break;
     }
-    case 'sabotage':
+    case 'sabotage': {
+      // Server-side validation: only impostors can sabotage
+      if (!p.alive || !p.isImpostor) { send(client, { type: 'actionFailed', action: act.type, reason: msg.reasonSeq }); break; }
       M.action(match, client.id, act);
       break;
-    case 'reactorPad':
+    }
+    case 'reactorPad': {
+      // Server-side validation: validate pad index
+      if (!Number.isInteger(act.index) || act.index < 0 || act.index > 1) { send(client, { type: 'actionFailed', action: act.type, reason: msg.reasonSeq }); break; }
+      if (typeof act.holding !== 'boolean') { send(client, { type: 'actionFailed', action: act.type, reason: msg.reasonSeq }); break; }
       M.action(match, client.id, act);
       break;
+    }
     case 'fixLights': {
       // Валидация: только у электрощита и только с решённой мини-игрой.
       const pt = VP.ship.sabotagePoints.lights;
@@ -548,10 +557,14 @@ function handleAction(client, msg) {
       break;
     }
     case 'o2Open': {
+      if (!p.alive) { send(client, { type: 'actionFailed', action: act.type, reason: msg.reasonSeq }); break; }
+      if (typeof act.pointId !== 'string') { send(client, { type: 'actionFailed', action: act.type, reason: msg.reasonSeq }); break; }
       M.action(match, client.id, act);
       break;
     }
     case 'o2Solve': {
+      if (!p.alive) { send(client, { type: 'actionFailed', action: act.type, reason: msg.reasonSeq }); break; }
+      if (typeof act.pointId !== 'string' || typeof act.code !== 'string') { send(client, { type: 'actionFailed', action: act.type, reason: msg.reasonSeq }); break; }
       M.action(match, client.id, act);
       break;
     }
@@ -564,6 +577,9 @@ function handleAction(client, msg) {
       break;
     }
     case 'taskProgress': {
+      if (!p.alive) { send(client, { type: 'actionFailed', action: act.type, reason: msg.reasonSeq }); break; }
+      if (typeof act.uid !== 'string') { send(client, { type: 'actionFailed', action: act.type, reason: msg.reasonSeq }); break; }
+      if (typeof act.progress !== 'number' || act.progress < 0 || act.progress > 1) { send(client, { type: 'actionFailed', action: act.type, reason: msg.reasonSeq }); break; }
       M.action(match, client.id, act);
       break;
     }
