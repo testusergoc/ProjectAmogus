@@ -235,3 +235,31 @@ test('онлайн: конец раунда возвращает комнату 
   if (room.tickHandle) clearInterval(room.tickHandle);
   room.tickHandle = null;
 });
+
+test('онлайн: мусорный reactorPad не убивает сервер', { skip: SKIP }, async (t) => {
+  const rooms = require(path.join(ROOT, 'server', 'rooms.js'));
+  const T = rooms._test;
+  const sent = [];
+  const client = {
+    id: 'host-9', name: 'Хост', colorId: 'red', ready: false,
+    conn: { send: (raw) => sent.push(JSON.parse(raw)), closed: false },
+    room: null,
+  };
+  const room = {
+    code: 'PADS', name: 'Тест', hostId: 'host-9', clients: [client],
+    chat: [], state: 'lobby', settings: { impostors: 1, bots: 5 }, match: null,
+  };
+  client.room = room;
+  rooms.rooms.set('PADS', room);
+  t.after(() => { if (room.tickHandle) clearInterval(room.tickHandle); rooms.rooms.delete('PADS'); });
+
+  T.startRoom(room);
+  const match = room.match;
+  assert.ok(match, 'матч создан');
+
+  // Действие приходит от клиента: раньше TypeError ронял весь процесс.
+  const act = { type: 'action', action: { type: 'reactorPad', index: 99, holding: true } };
+  assert.doesNotThrow(() => T.handleMessage(client, act));
+  assert.ok(match.players.length > 0, 'матч цел');
+  assert.deepStrictEqual(match.sabotage.pads, [false, false], 'панели не тронуты');
+});
