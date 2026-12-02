@@ -616,3 +616,19 @@ test('клиент: после обрыва отправляет resume и не 
   assert.ok(sent.some((m) => m.type === 'resume' && m.token === 'tok-42'), 'resume отправлен с токеном: ' + JSON.stringify(sent));
   window.VP.net.close();
 });
+
+test('клиент: сбой связи гасит мини-карту до ремонта', { skip: !JSDOM && 'jsdom не установлен' }, (t) => {
+  const { window, errors } = bootClient(t);
+  assert.deepStrictEqual(errors, []);
+  const { g, match } = startLocalMatch(window);
+  match.sabotage.active = 'comms';
+  match.sabotage.fixed = { comms: false };
+  assert.strictEqual(g.buildView().commsDown, true, 'связь потеряна');
+  g.ui.setCommsDown(true);
+  const wrap = window.document.getElementById('minimapWrap');
+  assert.ok(wrap.classList.contains('comms-down'), 'мини-карта погашена');
+  match.sabotage.fixed.comms = true;
+  assert.strictEqual(g.buildView().commsDown, false, 'связь восстановлена');
+  g.ui.setCommsDown(false);
+  assert.ok(!wrap.classList.contains('comms-down'), 'мини-карта вернулась');
+});

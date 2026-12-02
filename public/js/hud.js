@@ -320,13 +320,15 @@
       if (sab && sab.active) {
         const def = VP.data.SABOTAGES.find((s) => s.id === sab.active);
         banner.classList.remove('hidden');
-        banner.classList.remove('o2', 'lights', 'doors');
+        banner.classList.remove('o2', 'lights', 'doors', 'comms');
         if (sab.active === 'o2') banner.classList.add('o2');
         else if (sab.active === 'lights') banner.classList.add('lights');
         else if (sab.active === 'doors') banner.classList.add('doors');
+        else if (sab.active === 'comms') banner.classList.add('comms');
         $('sabText').textContent = def ? def.name : sab.active.toUpperCase();
         $('sabTimer').textContent = sab.active === 'lights' ? 'СВЕТ' : U.formatTime(Math.max(0, sab.timer));
         if (sab.active === 'lights' && sab.fixed && sab.fixed.lights) $('sabTimer').textContent = 'ЧИНИТСЯ';
+        if (sab.active === 'comms') $('sabTimer').textContent = 'НЕТ СВЯЗИ';
         // Двери не чинят: плашка прямо говорит, что их надо переждать.
         if (sab.active === 'doors') $('sabTimer').textContent = U.formatTime(Math.max(0, sab.timer)) + ' · ЖДАТЬ';
       } else banner.classList.add('hidden');
@@ -434,6 +436,11 @@
     }
 
     hideRole() { clearInterval(this._roleTimer); $('roleScreen').classList.add('hidden'); }
+
+    setCommsDown(down) {
+      const w = $('minimapWrap');
+      if (w) w.classList.toggle('comms-down', !!down);
+    }
 
     // Клик по карточке роли — пропустить отсчёт
     skipRoleCountdown() {
