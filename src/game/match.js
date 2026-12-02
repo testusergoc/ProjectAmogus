@@ -394,7 +394,8 @@
   function nearestCorpse(match, p) {
     let best = null, bestD = Infinity;
     for (const q of match.players) {
-      if (q.alive || q.reported) continue;
+      // Вышедший из игры — не труп: иначе по нему можно созвать собрание.
+      if (q.alive || q.reported || q.disconnected) continue;
       const d = Math.hypot(q.corpseX - p.body.x, q.corpseY - p.body.y);
       if (d < B.reportDistance && d < bestD) { best = q; bestD = d; }
     }

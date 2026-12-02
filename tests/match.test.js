@@ -367,3 +367,29 @@ test('не проголосовавшие считаются пропуском'
   assert.strictEqual(m.meeting.result.ejected, null, '2 голоса не перевешивают 5 пропусков');
   assert.strictEqual(m.meeting.votedCount, alive.length, 'пропуска учтены в votedCount');
 });
+
+test('отключившегося нельзя «отрепортить» как труп', () => {
+  const m = M.createMatch({ seed: 91, bots: 5, impostors: 1 });
+  M.beginRound(m);
+  const reporter = m.players.find((p) => p.alive && !p.isImpostor);
+  const quitter = m.players.find((p) => p.alive && p !== reporter);
+
+  // Так же, как это делает server/rooms.js в leaveRoom().
+  quitter.alive = false;
+  quitter.corpseX = reporter.body.x + 10;
+  quitter.corpseY = reporter.body.y;
+  quitter.disconnected = true;
+
+  assert.strictEqual(M.nearestCorpse(m, reporter), null, 'вышедший не считается трупом');
+  assert.strictEqual(M.tryReport(m, reporter), false, 'собрание по вышедшему не созывается');
+  assert.strictEqual(m.state, M.STATE.PLAY, 'матч продолжается');
+
+  // А настоящий труп по-прежнему репортится.
+  const victim = m.players.find((p) => p.alive && p !== reporter && p !== quitter);
+  victim.alive = false;
+  victim.corpseX = reporter.body.x + 5;
+  victim.corpseY = reporter.body.y;
+  victim.disconnected = false;
+  assert.ok(M.nearestCorpse(m, reporter), 'настоящий труп найден');
+  assert.strictEqual(M.tryReport(m, reporter), true);
+});
