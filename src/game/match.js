@@ -1287,8 +1287,42 @@
   }
 
   /* --- Импостер: охота --- */
+  /**
+   * Точка для фейковой задачи: подальше от экипажа, но не через весь корабль.
+   * Саботажник стоит у терминала и «работает», чтобы не выглядеть охотником.
+   */
+  function chooseFakeTask(match, p) {
+    let best = null, bestScore = -Infinity;
+    for (const t of ship.taskPoints) {
+      const d = Math.hypot(t.x - p.body.x, t.y - p.body.y);
+      if (d < 100 || d > 650) continue;
+      let crewNear = 0;
+      for (const q of match.players) {
+        if (!q.alive || q.isImpostor) continue;
+        if (Math.hypot(q.body.x - t.x, q.body.y - t.y) < 190) crewNear++;
+      }
+      const score = d * 0.4 - crewNear * 240;
+      if (score > bestScore) { bestScore = score; best = t; }
+    }
+    return best;
+  }
+
   function botImpostorIdle(match, p, dt) {
     const ai = p.ai;
+    // Фейковая задача уже выбрана: идём к ней и стоим, пока не истечёт таймер.
+    if (ai.fakeTask) {
+      const point = ai.fakeTask;
+      if (match.time >= (ai.fakeUntil || 0)) {
+        ai.fakeTask = null;
+        ai.fakeUntil = 0;
+        ai.mode = 'idle';
+        return;
+      }
+      const d = Math.hypot(point.x - p.body.x, point.y - p.body.y);
+      if (d > 12) moveAlong(match, p, point, 0.85);
+      else p.body.moving = false;
+      return;
+    }
     // Выбираем жертву раз в пару секунд.
     if (match.time > ai.nextThink) {
       ai.nextThink = match.time + 1.6;
@@ -1311,7 +1345,23 @@
       // Саботаж в стратегически удобный момент.
     }
     const target = ai.killTarget && getPlayer(match, ai.killTarget);
-    if (!target || !target.alive) { botIdleWalk(match, p, dt); return; }
+    if (!target || !target.alive) {
+      // Нет жертвы — иногда маскируемся под выполнение задания.
+      if (match.time > (ai.nextFakeAt || 0)) {
+        ai.nextFakeAt = match.time + match.rng.range(7, 15);
+        if (match.rng.chance(0.7)) {
+          const fake = chooseFakeTask(match, p);
+          if (fake) {
+            ai.fakeTask = { x: fake.x, y: fake.y };
+            ai.fakeUntil = match.time + match.rng.range(5, 9);
+            ai.killTarget = null;
+            return;
+          }
+        }
+      }
+      botIdleWalk(match, p, dt);
+      return;
+    }
     const d = Math.hypot(target.body.x - p.body.x, target.body.y - p.body.y);
     // Слишком людно — ждём или уходим в вентиляцию.
     // Свидетель — только тот, кто реально видит убийство: раньше в расчёт
@@ -1442,5 +1492,6 @@
     setReactorPad, fixLights, solveO2, enterO2, isEngineer, repairHoldTime,
     SABOTAGES: VP.data.SABOTAGES,
     setHost, beginRound, serializeFor, eventsSplice, pushEvent, setState, endGame,
+    _test: { chooseFakeTask },
   };
 })(typeof window !== 'undefined' ? window : globalThis);
