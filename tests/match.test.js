@@ -708,3 +708,32 @@ test('реплики ботов не дублируют имя автора', ()
       'имя автора не дублируется в тексте: ' + line.text);
   }
 });
+
+test('бот в вентиляции не ходит по кораблю невидимым', () => {
+  // Бот мог оказаться в вентиляции без режима escape и продолжал
+  // двигаться обычным шагом: для остальных он hidden, то есть невидимый
+  // убийца. Проверяем инвариант: пока venting, позиция не меняется сама.
+  const m = make(12);
+  play(m, 1);
+  m.state = M.STATE.PLAY;
+  m.meeting = null;
+  const imp = m.players.find((p) => p.isImpostor);
+  const v = VP.ship.vents[0];
+  imp.body.x = v.x;
+  imp.body.y = v.y + 20;
+  imp.ventCooldownUntil = 0;
+  imp.ai.mode = 'idle';
+  assert.strictEqual(M.action(m, imp.id, { type: 'ventEnter' }).ok, true, 'вход в вентиляцию');
+
+  for (let i = 0; i < 30; i++) {
+    const x = imp.body.x, y = imp.body.y;
+    M.tick(m, M.DT, {});
+    m.events.length = 0;
+    if (m.state !== M.STATE.PLAY) break;
+    if (imp.venting) {
+      assert.ok(Math.hypot(imp.body.x - x, imp.body.y - y) < 1.5,
+        'в вентиляции бот не перемещается по карте');
+    }
+  }
+  assert.strictEqual(imp.venting, false, 'бот покинул вентиляцию');
+});
