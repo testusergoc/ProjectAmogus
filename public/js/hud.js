@@ -306,7 +306,12 @@
       $('taskFill').style.width = pct + '%';
       // Счётчик показывает личные задания, полоса — прогресс всей команды.
       const my = this.myTasksProgress ? this.myTasksProgress() : null;
-      $('taskCount').textContent = my ? (my.done + ' / ' + my.total + ' ваших') : (done + ' / ' + total);
+      const commsDown = !!(snap.sabotage && snap.sabotage.commsDown);
+      const top = document.querySelector('.hud-top');
+      if (top) top.classList.toggle('comms-down', commsDown);
+      $('taskCount').textContent = commsDown
+        ? 'СВЯЗЬ ПОТЕРЯНА'
+        : (my ? (my.done + ' / ' + my.total + ' ваших') : (done + ' / ' + total));
       $('taskCount').title = 'Команда: ' + done + ' / ' + total;
       $('roundTimer').textContent = U.formatTime(snap.roundTimer || 0);
       $('roundTimer').style.color = (snap.roundTimer || 0) < 60 ? '#ff8595' : '';
@@ -331,6 +336,9 @@
         if (sab.active === 'comms') $('sabTimer').textContent = 'НЕТ СВЯЗИ';
         // Двери не чинят: плашка прямо говорит, что их надо переждать.
         if (sab.active === 'doors') $('sabTimer').textContent = U.formatTime(Math.max(0, sab.timer)) + ' · ЖДАТЬ';
+        if (sab.active === 'comms') {
+          $('sabTimer').textContent = 'НЕТ СВЯЗИ · ' + U.formatTime(Math.max(0, sab.timer));
+        }
       } else banner.classList.add('hidden');
       // Кнопки
       this.updateActionButtons(snap, localPlayer, canDo);

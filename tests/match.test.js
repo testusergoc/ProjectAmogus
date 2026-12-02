@@ -1186,3 +1186,71 @@ test('подозрение по трупу требует близости, а �
   const suspects = m.players.filter((p) => p.ai.suspectAt != null);
   assert.strictEqual(suspects.length, 0, 'удалённый игрок не становится подозреваемым');
 });
+
+/* ============================================================
+ *  Саботаж «Связь»: карта и задания недоступны до починки.
+ * ============================================================ */
+
+test('саботаж связи: запускается, виден в снапшоте и чинится у терминала', () => {
+  const m = makeMatch({ seed: 51, bots: 7, impostors: 1 });
+  M.beginRound(m);
+  m.state = M.STATE.PLAY;
+  const imp = m.players.find((p) => p.isImpostor);
+  m.time = 50;
+  imp.sabotageReadyAt = 0;
+  assert.strictEqual(M.action(m, imp.id, { type: 'sabotage', kind: 'comms' }).ok, true, 'связь глушится');
+  assert.strictEqual(m.sabotage.active, 'comms');
+  const snap = VP.serialize.buildSnapshot(m, m.players[0]);
+  assert.strictEqual(snap.sabotage.commsDown, true, 'клиент знает о сбое связи');
+
+  const pt = VP.ship.sabotagePoints.comms;
+  const fixer = m.players.find((p) => !p.isImpostor);
+  // Издалека связь не чинится даже инженером.
+  fixer.body.x = pt.x + 400; fixer.body.y = pt.y;
+  fixer.role = VP.data.ROLE.ENGINEER;
+  assert.strictEqual(M.action(m, fixer.id, { type: 'fixComms' }).ok, false, 'издалека нельзя');
+  // У терминала — можно.
+  fixer.body.x = pt.x + 10; fixer.body.y = pt.y + 10;
+  assert.strictEqual(M.action(m, fixer.id, { type: 'fixComms' }).ok, true, 'починка у терминала');
+  assert.strictEqual(m.sabotage.active, null, 'сбой снят');
+  assert.strictEqual(VP.serialize.buildSnapshot(m, m.players[0]).sabotage.commsDown, false);
+});
+
+test('саботаж связи: сам гаснет по предохранителю, а не висит до конца матча', () => {
+  const m = makeMatch({ seed: 52, bots: 7, impostors: 1 });
+  M.beginRound(m);
+  m.state = M.STATE.PLAY;
+  const imp = m.players.find((p) => p.isImpostor);
+  m.time = 50;
+  imp.sabotageReadyAt = 0;
+  M.action(m, imp.id, { type: 'sabotage', kind: 'comms' });
+  for (const p of m.players) p.bot = false;
+  const steps = Math.round((VP.data.BALANCE.commsTime + 30) * 60);
+  for (let i = 0; i < steps && m.sabotage.active; i++) M.tick(m, M.DT, {});
+  assert.strictEqual(m.sabotage.active, null, 'связь восстановилась сама');
+});
+
+test('саботаж связи: задания не закрываются, пока связь не восстановлена', () => {
+  const m = makeMatch({ seed: 53, bots: 6, impostors: 1 });
+  M.beginRound(m);
+  m.state = M.STATE.PLAY;
+  const imp = m.players.find((p) => p.isImpostor);
+  m.time = 50;
+  imp.sabotageReadyAt = 0;
+  M.action(m, imp.id, { type: 'sabotage', kind: 'comms' });
+  const crew = m.players.find((q) => !q.isImpostor);
+  const task = crew.tasks[0];
+  crew.body.x = task.x; crew.body.y = task.y;
+  assert.strictEqual(M.action(m, crew.id, { type: 'taskComplete', uid: task.uid }).ok, false,
+    'терминал задания не отвечает без связи');
+  const before = M.countTasksDone(m);
+  for (let i = 0; i < 60 * 3; i++) M.tick(m, M.DT, {});
+  assert.strictEqual(M.countTasksDone(m), before, 'счётчик заданий не растёт во время сбоя');
+});
+
+test('саботаж связи: в списке саботажей есть описание и таймер', () => {
+  const def = VP.data.SABOTAGES.find((s) => s.id === 'comms');
+  assert.ok(def, 'тип comms объявлен');
+  assert.strictEqual(def.requiresTwo, false);
+  assert.ok(def.time >= 15 && def.time <= 40, 'таймер в разумных пределах: ' + def.time);
+});

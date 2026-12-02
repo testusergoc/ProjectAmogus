@@ -926,7 +926,10 @@
       roundTimer: m.roundTimer,
       tasksDone: M.countTasksDone(m),
       tasksTotal: M.countTasksTotal(m),
-      sabotage: { active: m.sabotage.active, timer: m.sabotage.timer, fixed: m.sabotage.fixed },
+      sabotage: {
+        active: m.sabotage.active, timer: m.sabotage.timer, fixed: m.sabotage.fixed,
+        commsDown: !!(m.sabotage.active === 'comms' && !m.sabotage.fixed.comms),
+      },
       players: m.players.map((p) => ({ id: p.id, alive: p.alive })),
       canSeeMeeting: true,
       meeting: m.meeting,
@@ -1087,7 +1090,7 @@
     const corpse = view.players.find((p) => !p.alive && p.corpseX != null && Math.hypot(p.corpseX - me.x, p.corpseY - me.y) < B.reportDistance);
     can.report = !!corpse && !S.isImpostor;
     // Задание
-    if (!S.isImpostor && view.tasks) {
+    if (!S.isImpostor && view.tasks && !view.commsDown) {
       const t = view.tasks.find((x) => !x.done && Math.hypot(x.x - me.x, x.y - me.y) < 46);
       can.task = !!t;
       S.activeTaskPoint = t || null;

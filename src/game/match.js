@@ -724,15 +724,6 @@
     return true;
   }
 
-  function fixComms(match, p) {
-    if (!p || !p.alive || match.state !== STATE.PLAY || match.sabotage.active !== 'comms') return false;
-    const pt = ship.sabotagePoints.comms;
-    if (Math.hypot(pt.x - p.body.x, pt.y - p.body.y) > 70) return false;
-    match.sabotage.fixed.comms = true;
-    clearSabotage(match);
-    return true;
-  }
-
   function fixLights(match, p) {
     if (!p || !p.alive || match.state !== STATE.PLAY || match.sabotage.active !== 'lights') return false;
     const pt = ship.sabotagePoints.lights;
@@ -740,6 +731,20 @@
     if (!isEngineer(p) && Math.hypot(pt.x - p.body.x, pt.y - p.body.y) > 70) return false;
     match.sabotage.fixed.lights = true;
     pushEvent(match, { type: 'lightsFixed', playerId: p.id, fast: isEngineer(p) });
+    clearSabotage(match);
+    return true;
+  }
+
+  /**
+   * Починка связи. В отличие от света, инженер НЕ чинит её издалека:
+   * терминал в навигации — единственная точка, куда обязаны дойти.
+   */
+  function fixComms(match, p) {
+    if (!p || !p.alive || match.state !== STATE.PLAY || match.sabotage.active !== 'comms') return false;
+    const pt = ship.sabotagePoints.comms;
+    if (Math.hypot(pt.x - p.body.x, pt.y - p.body.y) > 70) return false;
+    match.sabotage.fixed.comms = true;
+    pushEvent(match, { type: 'commsFixed', playerId: p.id });
     clearSabotage(match);
     return true;
   }
@@ -968,10 +973,10 @@
       case 'ventPrev': return { ok: ventTravel(match, p, -1) };
       case 'sabotage': return { ok: trySabotage(match, p, act.kind) };
       case 'fixLights': return { ok: fixLights(match, p) };
+      case 'fixComms': return { ok: fixComms(match, p) };
       case 'o2Open': return { ok: enterO2(match, p, act.pointId) };
       case 'o2Solve': return { ok: solveO2(match, p, act.pointId, act.code) };
       case 'reactorPad': return { ok: setReactorPad(match, p, act.index, act.holding) };
-      case 'fixComms': return { ok: fixComms(match, p) };
       case 'emergency': return { ok: useEmergency(match, p) };
       case 'vote': return { ok: castVote(match, playerId, act.targetId) };
       case 'taskComplete': return { ok: completeTask(match, p, act.uid) };
@@ -982,6 +987,9 @@
 
   function completeTask(match, p, uid) {
     if (!p || !p.alive) return false;
+    // Сбой связи: терминалы заданий не отвечают. Это и есть цена саботажа —
+    // команда обязана сначала восстановить связь в навигации.
+    if (isCommsDown(match)) return false;
     // Ядро тоже проверяет дистанцию: сервер дублирует это, но локальная
     // игра и будущие клиенты идут напрямую в action().
     if (match.state !== STATE.PLAY) return false;
@@ -1327,6 +1335,14 @@
   /* --- Экипаж: задания --- */
   function botCrewTask(match, p, dt) {
     const ai = p.ai;
+    // Без связи терминалы заданий молчат: вместо бессмысленного похода к
+    // экрану бот патрулирует, пока кто-то чинит навигацию.
+    if (isCommsDown(match)) {
+      ai.task = null;
+      ai.taskDoneAt = 0;
+      botIdleWalk(match, p, dt);
+      return;
+    }
     let task = ai.task;
     const remaining = p.tasks.filter((t) => !t.done);
     if (!task || task.done) {
@@ -1444,14 +1460,6 @@
     }
   }
 
-  function botFixComms(match, p, dt) {
-    if (match.sabotage.active !== 'comms') { p.ai.mode = 'task'; return; }
-    const pt = ship.sabotagePoints.comms;
-    if (Math.hypot(pt.x - p.body.x, pt.y - p.body.y) > 54) { moveAlong(match, p, pt, 1.1); return; }
-    p.body.moving = false;
-    fixComms(match, p);
-  }
-
   function botFixLights(match, p, dt) {
     const pt = ship.sabotagePoints.lights;
     if (match.sabotage.active !== 'lights') { p.ai.mode = 'task'; return; }
@@ -1460,6 +1468,16 @@
     // Бот «щёлкает реле» со временем.
     if (!p.ai.lightsStarted) p.ai.lightsStarted = match.time;
     if (match.time - p.ai.lightsStarted > 3.2) { fixLights(match, p); p.ai.lightsStarted = 0; p.ai.mode = 'task'; }
+  }
+
+  /** Бот-экипаж идёт к терминалу связи и чинит её (инженер — тоже только там). */
+  function botFixComms(match, p, dt) {
+    const pt = ship.sabotagePoints.comms;
+    if (match.sabotage.active !== 'comms') { p.ai.mode = 'task'; p.ai.commsStarted = 0; return; }
+    if (Math.hypot(pt.x - p.body.x, pt.y - p.body.y) > 55) { moveAlong(match, p, pt, 1.15); return; }
+    p.body.moving = false;
+    if (!p.ai.commsStarted) p.ai.commsStarted = match.time;
+    if (match.time - p.ai.commsStarted > 2.6) { fixComms(match, p); p.ai.commsStarted = 0; p.ai.mode = 'task'; }
   }
 
   /* --- Импостер: охота --- */

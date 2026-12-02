@@ -51,6 +51,8 @@
       pads: match.sabotage.pads.slice(),
       // Какие гермодвери заперты — клиенту нужно рисовать створки.
       doors: (match.sabotage.doors || []).slice(),
+      // Связь: клиент прячет карту, задания и мини-карту.
+      commsDown: match.sabotage.active === 'comms' && !match.sabotage.fixed.comms,
     };
   }
 
