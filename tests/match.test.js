@@ -522,3 +522,65 @@ test('задание нельзя закрыть издалека', () => {
   assert.strictEqual(M.action(m, p.id, { type: 'taskComplete', uid: t.uid }).ok, true);
   assert.strictEqual(t.done, true);
 });
+
+test('свет нельзя починить издалека', () => {
+  const m = play(make(30), 3);
+  m.state = M.STATE.PLAY;
+  m.meeting = null;
+  const imp = m.players.find((p) => p.isImpostor);
+  imp.sabotageReadyAt = 0;
+  m.sabotage.active = null;
+  M.action(m, imp.id, { type: 'sabotage', kind: 'lights' });
+
+  const crew = m.players.find((p) => !p.isImpostor && p.alive);
+  const pt = VP.ship.sabotagePoints.lights;
+  crew.body.x = pt.x + 400;
+  crew.body.y = pt.y + 400;
+  assert.strictEqual(M.action(m, crew.id, { type: 'fixLights' }).ok, false);
+  assert.strictEqual(m.sabotage.active, 'lights', 'издалека не починил');
+
+  crew.body.x = pt.x;
+  crew.body.y = pt.y;
+  assert.strictEqual(M.action(m, crew.id, { type: 'fixLights' }).ok, true);
+});
+
+test('кислород нельзя ввести издалека', () => {
+  const m = play(make(31), 3);
+  m.state = M.STATE.PLAY;
+  m.meeting = null;
+  const imp = m.players.find((p) => p.isImpostor);
+  imp.sabotageReadyAt = 0;
+  m.sabotage.active = null;
+  M.action(m, imp.id, { type: 'sabotage', kind: 'o2' });
+
+  const crew = m.players.find((p) => !p.isImpostor && p.alive);
+  const pt = VP.ship.sabotagePoints.o2[0];
+  const code = m.o2Codes[pt.id];
+  crew.body.x = pt.x + 400;
+  crew.body.y = pt.y + 400;
+  assert.strictEqual(M.action(m, crew.id, { type: 'o2Solve', pointId: pt.id, code }).ok, false);
+  assert.strictEqual(m.sabotage.active, 'o2', 'издалека не ввёл код');
+
+  crew.body.x = pt.x;
+  crew.body.y = pt.y;
+  assert.strictEqual(M.action(m, crew.id, { type: 'o2Solve', pointId: pt.id, code }).ok, true);
+});
+
+test('саботаж не чинится вне STATE.PLAY', () => {
+  const m = play(make(32), 3);
+  m.state = M.STATE.PLAY;
+  m.meeting = null;
+  const crew = m.players.find((p) => !p.isImpostor && p.alive);
+  const lights = VP.ship.sabotagePoints.lights;
+  crew.body.x = lights.x;
+  crew.body.y = lights.y;
+  m.sabotage.active = 'lights';
+  m.sabotage.timer = 60;
+  m.sabotage.fixed = {};
+
+  m.state = M.STATE.MEETING;
+  assert.strictEqual(M.action(m, crew.id, { type: 'fixLights' }).ok, false);
+
+  m.state = M.STATE.PLAY;
+  assert.strictEqual(M.action(m, crew.id, { type: 'fixLights' }).ok, true);
+});
