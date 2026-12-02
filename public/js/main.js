@@ -97,8 +97,23 @@
       VP.net.send({ type: 'settings', [key]: val });
     },
     onChat: (text) => {
-      if (S.mode === 'online') VP.net.send({ type: 'chat', text });
-      else ui.logChat('Вы', text);
+      if (S.mode === 'online') {
+        VP.net.send({ type: 'chat', text });
+        return;
+      }
+      // Локальная игра: собрание ведёт ядро матча, сервера нет —
+      // раньше реплика падала только в закадровый лог, и в окне
+      // собрания её не было видно ни игроку, ни ботам.
+      if (S.match && S.match.state === M.STATE.MEETING && M.sendMeetingChat(S.match, 'me', text)) {
+        const data = buildLocalMeeting(S.match);
+        if (ui.meetingData) {
+          ui.meetingData.chat = data.chat;
+          ui.renderMeetingChat(data.chat);
+        }
+        ui.logChat('Вы', text);
+        return;
+      }
+      ui.logChat('Вы', text);
     },
     onHudAction: (name) => handleHudAction(name),
     onVote: (targetId) => {
@@ -107,8 +122,11 @@
     },
     amIImpostor: () => S.isImpostor,
     onAgain: () => {
-      if (S.mode === 'online') VP.net.send({ type: 'start' });
-      else startLocal();
+      if (S.mode === 'online') {
+        VP.net.send({ type: 'start' });
+        ui.hideEnd();
+        ui.showScreen('lobby');
+      } else startLocal();
     },
     onToMenu: () => {
       S.mode = null;
@@ -152,6 +170,7 @@
     S.meetingShown = false;
     S.ejectShown = false;
     S.endShown = false;
+    S.reveal = null;
     S.roleShown = false;
     S.gameActive = false;
     S.killCooldownUntil = 0;
@@ -178,12 +197,14 @@
     startLoop();
     const partners = match.players.filter((p) => p.isImpostor && p !== me).map((p) => p.name);
     ui.showScreen('game');
+    const role = roleOf(me);
+    ui.role = role;
     ui.setRoleTag(S.isImpostor);
     ui.hideEnd();
     ui.hideMeeting();
     ui.hideEject();
     processMatchEvents(match, true);
-    ui.showRole(S.isImpostor ? 'impostor' : 'crew', partners, () => {
+    ui.showRole(role, partners, () => {
       S.gameActive = true;
       M.beginRound(match);
       ui.toast(S.isImpostor ? 'Вы — саботажник. Убивайте и ломайте системы.' : 'Смена началась. Выполните задания.', S.isImpostor ? 'bad' : 'good', 3400);
@@ -206,7 +227,24 @@
       ui.setConnStatus('● онлайн: соединение активно', 'ok');
       net.setProfile(S.myName, S.myColorId);
     });
-    net.on('disconnected', () => ui.setConnStatus('● соединение потеряно, переподключение…', 'bad'));
+    net.on('disconnected', () => {
+      ui.setConnStatus('● соединение потеряно, переподключение…', 'bad');
+      // Сервер при обрыве убирает клиента из комнаты и помечает его
+      // «выпавшим». Без сброса после переподключения игрок остаётся на
+      // экране матча, но его уже нет в комнате: действия молча отбрасываются.
+      if (S.mode === 'online') {
+        S.mode = null;
+        S.gameActive = false;
+        S.onlineLobby = null;
+        S.isHost = false;
+        S.match = null;
+        S.snap = null;
+        ui.hideMeeting();
+        ui.hideEnd();
+        if (ui.screen === 'game' || ui.screen === 'lobby') ui.showScreen('menu');
+        ui.toast('Связь с сервером потеряна. Переподключение…', 'bad', 4200);
+      }
+    });
     net.on('offline', () => ui.setConnStatus('● нет связи с сервером. Доступна локальная игра.', 'bad'));
     net.on('hello', () => net.setProfile(S.myName, S.myColorId));
     net.on('profile', (m) => {
@@ -217,6 +255,7 @@
       S.mode = 'online';
       S.onlineLobby = m;
       S.youId = (m.players.find((p) => p.self) || {}).id || S.youId;
+      S.isHost = !!m.hostId && m.hostId === S.youId;
       ui.showScreen('lobby');
       ui.updateLobby(m);
     });
@@ -232,6 +271,23 @@
       VP.audio.play('task');
     });
     net.on('taskRejected', () => ui.toast('Слишком далеко от терминала', 'warn'));
+    net.on('actionFailed', (m) => {
+      // Раньше сервер сообщал об отказе, а клиент молчал — игрок не понимал,
+      // почему убийство или голос не сработали.
+      const reasons = {
+        kill: 'Убить нельзя: кулдаун, дистанция или цель недоступна',
+        report: 'Рядом нет тела или собрание уже идёт',
+        vote: 'Голос уже отдан или голосование закрыто',
+        emergency: 'Кнопка недоступна или кулдаун',
+        ventEnter: 'Вентиляция недоступна',
+        ventExit: 'Выйти из вентиляции не удалось',
+        ventNext: 'Другой вентиляции нет',
+        ventPrev: 'Другой вентиляции нет',
+        sabotage: 'Саботаж недоступен: кулдаун или другая система уже сломана',
+        fixLights: 'Свет чинится только у электрощита',
+      };
+      ui.toast(reasons[m.action] || 'Действие недоступно', 'warn', 1800);
+    });
     net.on('gameStart', (m) => onGameStart(m));
     net.on('snap', (m) => onSnapshot(m));
     net.on('chat', (m) => {
@@ -240,7 +296,14 @@
         S.onlineLobby.chat = (S.onlineLobby.chat || []).concat([{ fromId: m.fromId, name: m.name, text: m.text }]);
         ui.renderLobbyChat(S.onlineLobby.chat);
       }
-      if (ui.meetingData) ui.renderMeetingChat((ui.meetingData.chat || []).concat([{ fromId: m.fromId, text: m.text, name: m.name }]));
+      if (ui.meetingData) {
+        // Дополняем данные собрания, а не только разметку: каждый следующий
+        // вызов renderMeetingChat строит список из meetingData.chat, поэтому
+        // раньше в окне оставалась лишь последняя реплика.
+        const list = ui.meetingData.chat || (ui.meetingData.chat = []);
+        list.push({ fromId: m.fromId, text: m.text, name: m.name });
+        ui.renderMeetingChat(list);
+      }
     });
     net.on('backToLobby', () => {
       S.gameActive = false;
@@ -252,6 +315,13 @@
     net.connect();
   }
 
+  /** Роль локального игрока для карточки и метки: импостер / инженер / экипаж. */
+  function roleOf(player) {
+    if (!player) return 'crew';
+    if (player.isImpostor) return 'impostor';
+    return player.role === 'engineer' ? 'engineer' : 'crew';
+  }
+
   function onGameStart(m) {
     S.mode = 'online';
     S.youId = m.youId;
@@ -261,6 +331,7 @@
     S.meetingShown = false;
     S.ejectShown = false;
     S.endShown = false;
+    S.reveal = null;
     S.interp = {};
     S.roleShown = true;
     S.gameActive = false;
@@ -278,7 +349,10 @@
     ui.setRoleTag(S.isImpostor);
     ui.hideEnd(); ui.hideMeeting(); ui.hideEject();
     const partners = S.isImpostor ? (m.impostors || []) : [];
-    ui.showRole(S.isImpostor ? 'impostor' : 'crew', partners, () => {
+    // Роль берём из снапшота: инженер — не тайная роль и приходит всем.
+    const mine = (S.snap && (S.snap.players || []).find((p) => p.id === S.youId)) || null;
+    ui.role = S.isImpostor ? 'impostor' : (mine && mine.role) || 'crew';
+    ui.showRole(ui.role, partners, () => {
       S.gameActive = true;
       if (S.ghost) { renderer.cam.x = S.ghost.x; renderer.cam.y = S.ghost.y; }
     });
@@ -309,7 +383,14 @@
     }
     if (m.state === 'eject' && !S.ejectShown) {
       S.ejectShown = true;
+      // Та же причина, что и в локальной игре: meetingData не сбрасывался.
+      if (ui.meetingData) ui.hideMeeting();
       ui.showEject(S.ejectData || { ejected: false }, () => { S.ejectData = null; });
+    }
+    if (m.state === 'play' && S.ejectShown) {
+      S.ejectShown = false;
+      ui.hideEject();
+      if (ui.meetingData) ui.hideMeeting();
     }
     if (m.state === 'end' && !S.endShown) {
       S.endShown = true;
@@ -363,6 +444,12 @@
           renderer.burst(ev.x, ev.y, '#ff5a6e', 22, { speed: 130, life: 0.9, size: 3.4 });
           const victim = (S.snap.players || []).find((p) => p.id === ev.victimId);
           ui.toast('Сигнал скафандра потерян' + (victim ? ' · ' + victim.name : ''), 'bad');
+          break;
+        }
+        case 'selfKilled': {
+          VP.audio.play('kill');
+          renderer.addShake(9, 0.5);
+          ui.toast('Вас устранили — теперь вы призрак. Управление: WASD/', 'bad', 4200);
           break;
         }
         case 'sabotage': {
@@ -442,8 +529,14 @@
           if (S.ejectData) S.ejectData.wasImpostor = !!ev.wasImpostor;
           break;
         }
+        case 'reveal': {
+          // Сервер присылает reveal перед gameOver: запоминаем роли,
+          // чтобы финальный экран не зависел от порядка событий.
+          S.reveal = ev;
+          break;
+        }
         case 'gameOver': {
-          showEnd(ev);
+          showEnd(S.reveal ? Object.assign({}, ev, { reveal: S.reveal }) : ev);
           break;
         }
         case 'meetingEnd': {
@@ -480,10 +573,17 @@
         }
         case 'kill': {
           VP.audio.play('kill');
-          renderer.addShake(10, 0.45);
-          renderer.burst(ev.x, ev.y, '#ff5a6e', 26, { speed: 140, life: 0.9, size: 3.4 });
-          if (!S.isImpostor) ui.toast('Сигнал скафандра потерян', 'bad');
-          else ui.toast('Цель устранена', 'bad');
+          if (ev.victimId === 'me') {
+            // Убит сам игрок: камера должна пойти за призраком, а не остаться на трупе.
+            renderer.addShake(11, 0.55);
+            renderer.burst(ev.x, ev.y, '#ff5a6e', 28, { speed: 150, life: 1.0, size: 3.6 });
+            ui.toast('Вас устранили — теперь вы призрак. Управление: WASD/', 'bad', 4200);
+          } else {
+            renderer.addShake(10, 0.45);
+            renderer.burst(ev.x, ev.y, '#ff5a6e', 26, { speed: 140, life: 0.9, size: 3.4 });
+            if (!S.isImpostor) ui.toast('Сигнал скафандра потерян', 'bad');
+            else ui.toast('Цель устранена', 'bad');
+          }
           break;
         }
         case 'report': {
@@ -602,21 +702,35 @@
       majority: 'Саботажников стало больше экипажа.',
     };
     const reason = ev.reason || '';
+    const revealed = ev.reveal && Array.isArray(ev.reveal.players) ? ev.reveal.players : null;
+    const players = (revealed || (S.snap && S.snap.players) || []).map((p) => ({
+      id: p.id, name: p.name, colorId: p.colorId, role: p.role, alive: p.alive,
+    }));
     ui.showEnd({
       win,
       title: (win ? 'ПОБЕДА · ' : 'ПОРАЖЕНИЕ · ') + (titles[reason] || 'Конец раунда'),
-      desc: descs[reason] || 'Раунд завершён.',
-      players: (S.snap && S.snap.players || []).map((p) => ({ id: p.id, name: p.name, colorId: p.colorId, role: p.role, alive: p.alive })),
+      desc: ev.fallback
+        ? 'Связь с сервером прервалась до финального сигнала — итог восстановлен по снапшоту.'
+        : (descs[reason] || 'Раунд завершён.'),
+      players,
       stats: {
         'Заданий': ((S.snap && S.snap.tasksDone) || 0) + '/' + ((S.snap && S.snap.tasksTotal) || 0),
-        'Саботажников': (S.snap && S.snap.players || []).filter((p) => p.role === 'impostor').length,
+        'Саботажников': players.filter((p) => p.role === 'impostor').length,
       },
-      canAgain: false,
+      // В локальной игре раунд перезапускает кнопка, в онлайне — только хост:
+      // остальным сервер всё равно не даст стартовать (startRoom проверяет hostId).
+      canAgain: S.mode === 'local' || !!S.isHost,
     });
     if (win) VP.audio.play('win'); else VP.audio.play('lose');
   }
 
-  function showEndFromSnap() { /* запасной путь, данные обычно приходят событием */ }
+  function showEndFromSnap() {
+    // Запасной путь: gameOver потерялся, но сервер уже прислал итог в снапшоте.
+    if (ui.endShownReal) return;
+    const snap = S.snap;
+    if (!snap || snap.state !== 'end' || !snap.result) return;
+    showEnd({ winner: snap.result.winner, reason: snap.result.reason, fallback: true });
+  }
 
   /* =========================================================
    *  Построение «вида» для рендера
@@ -658,7 +772,7 @@
         });
       }
       if (me) {
-        view.me = { x: me.body.x, y: me.body.y };
+        view.me = { x: me.body.x, y: me.body.y, alive: me.alive, ghost: !me.alive };
         view.tasks = me.tasks;
         view.showTasks = !S.isImpostor && me.alive;
       }
@@ -731,8 +845,13 @@
     const view = buildView();
     if (uiActive || S.mode) {
       const me = view.me;
+      // Камера идёт за тем, кем управляет игрок: живой — телом, мёртвый — призраком.
       if (me && S.gameActive) renderer.follow(me.x, me.y, dt);
       else if (S.match) renderer.follow(ship.spawn.x, ship.spawn.y, dt);
+      else if (S.snap) {
+        const mine = (S.snap.players || []).find((p) => p.id === S.youId);
+        if (mine) renderer.follow(mine.x, mine.y, dt);
+      }
       updateCameraZoom(dt);
       renderer.updateEffects(dt);
       renderer.render(view);
@@ -772,7 +891,10 @@
     const inModal = !!ui.task;
     const inputs = {};
     const me = M.getLocal(match);
-    if (me && me.alive && match.state === M.STATE.PLAY && !inModal && ui.screen === 'game' && !ui.meetingData) {
+    // Мёртвый игрок летает призраком: без ввода экран навсегда замирал на трупе.
+    const canControl = !!me && match.state === M.STATE.PLAY && !inModal
+      && ui.screen === 'game' && !ui.meetingData;
+    if (canControl) {
       const v = VP.input.getVector();
       inputs['me'] = { mx: v.mx, my: v.my };
     }
@@ -801,6 +923,10 @@
     }
     // Выброс
     if (match.state === M.STATE.EJECT) {
+      // Без hideMeeting управление оставалось заблокированным: localTick
+      // проверяет ui.meetingData, а его сбрасывает только «конец собрания»,
+      // которого при переходе в выброс не приходит.
+      if (ui.meetingData) ui.hideMeeting();
       if (!S.ejectShown) {
         S.ejectShown = true;
         const data = S.ejectData || { ejected: false };
@@ -808,6 +934,10 @@
       }
     } else if (match.state === M.STATE.PLAY) {
       S.ejectShown = false;
+      if (ui.meetingData) ui.hideMeeting();
+      // Экран выброса держится своей анимацией; при возврате в игру его
+      // нужно снять, иначе он висит поверх и блокирует клики.
+      ui.hideEject();
     }
     // Звук шагов
     if (me && me.alive && me.body.moving && match.state === M.STATE.PLAY) {
@@ -825,8 +955,11 @@
       victimId: m.victimId,
       phase: m.phase,
       timeLeft: m.phase === 'discuss' ? m.discussLeft : m.timeLeft,
-      chat: m.chat.map((c) => ({ fromId: c.fromId, text: c.text, name: (M.getPlayer(match, c.fromId) || {}).name })),
+      chat: m.chat.map((c) => ({ fromId: c.fromId, text: c.text, name: c.name || (M.getPlayer(match, c.fromId) || {}).name })),
       votes: { ...m.votes },
+      myVote: m.votes.me || null,
+      youId: 'me',
+      youAlive: (M.getPlayer(match, 'me') || {}).alive !== false,
       votedCount: m.votedCount,
       result: m.result || null,
       alive: match.players.filter((p) => p.alive).map((p) => p.id),
@@ -1099,19 +1232,27 @@
     const ring = overlay.querySelector('#reactorRing');
     const start = () => { if (!holding) { holding = true; send(true); ring.classList.add('active'); } };
     const stop = () => { if (holding) { holding = false; send(false); ring.classList.remove('active'); } };
+    // Кадр проверки живёт ровно столько, сколько панель на экране.
+    // Раньше requestAnimationFrame(check) продолжал крутиться после
+    // закрытия панели: кадр за кадром без выхода, до перезагрузки вкладки.
+    let raf = 0;
+    const closeOverlay = () => {
+      if (raf) { cancelAnimationFrame(raf); raf = 0; }
+      root.removeEventListener('pointerup', stop);
+      if (overlay.parentNode) overlay.remove();
+    };
     ring.addEventListener('pointerdown', (e) => { e.preventDefault(); start(); });
     root.addEventListener('pointerup', stop);
-    overlay.querySelector('#reactorClose').addEventListener('click', () => { stop(); overlay.remove(); });
+    overlay.querySelector('#reactorClose').addEventListener('click', () => { stop(); closeOverlay(); });
     // Авто-закрытие когда саботаж устранён
     const check = () => {
+      raf = 0;
+      if (!overlay.parentNode) return;
       const sab = S.mode === 'local' ? (S.match && S.match.sabotage.active) : (S.snap && S.snap.sabotage && S.snap.sabotage.active);
-      if (sab !== 'reactor') { stop(); overlay.remove(); return; }
-      if (S.match && S.match.state === M.STATE.PLAY) {
-        // если сам держим и второй держат — ядро закроет саботаж
-      }
-      requestAnimationFrame(check);
+      if (sab !== 'reactor') { stop(); closeOverlay(); return; }
+      raf = requestAnimationFrame(check);
     };
-    requestAnimationFrame(check);
+    raf = requestAnimationFrame(check);
   }
 
   /* =========================================================
@@ -1188,6 +1329,21 @@
     ui.showScreen('menu');
     initNet();
     bindKeys();
+    // Без этого канвас оставался стартового размера: на телефоне поворот
+    // экрана давал обрезанную карту и джойстик не там, где палец.
+    let resizeTimer = 0;
+    root.addEventListener('resize', () => {
+      // На мобильных resize приходит пачкой при скрытии адресной строки.
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => {
+        renderer.resize();
+        if (ui.screen === 'game') updateCameraZoom(1);
+      }, 80);
+    });
+    root.addEventListener('orientationchange', () => {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => renderer.resize(), 150);
+    });
     // Первый клик разблокирует аудио
     const once = () => {
       VP.audio.unlock();
@@ -1212,7 +1368,15 @@
   VP.game = {
     get state() { return S; },
     startLocal, localAction, handleHudAction, buildView, computeCanDo, openTaskByPoint,
-    renderer, ui,
+    showEnd, showEndFromSnap, renderer, ui, startReactorHold,
+    // Для тестов: один кадр игрового цикла без requestAnimationFrame.
+    // Явный шаг: передаём накопленное время, а не now — frame() считает
+    // dt как разницу с S.lastFrame.
+    stepFrame: (dt) => {
+      const step = dt == null ? 0.01667 : dt;
+      S.lastFrame -= step * 1000;
+      frame(performance.now());
+    },
   };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);

@@ -42,6 +42,14 @@ function randomRoomName(rng) {
   return a + ' ' + b;
 }
 
+function cleanName(raw) {
+  return String(raw == null ? '' : raw)
+    .replace(/<[^>]*>/g, '')
+    .replace(/[<>\u0000-\u001f\u007f]/g, '')
+    .trim()
+    .slice(0, 14);
+}
+
 function code() {
   const U = VP.util;
   return U.makeRoomCode(U.makeRng((Math.random() * 4294967295) >>> 0));
@@ -89,7 +97,7 @@ function makeClient(conn, hello) {
   const U = VP.util;
   const rng = U.makeRng((Math.random() * 4294967295) >>> 0);
   const color = VP.data.COLORS[Math.floor(rng() * VP.data.COLORS.length)];
-  const name = String((hello && hello.name) || '').trim().slice(0, 14) || 'Гость-' + rng.int(10, 99);
+  const name = cleanName(hello && hello.name) || 'Гость-' + rng.int(10, 99);
   const client = {
     id: 'u' + (nextClientId++),
     conn,
@@ -101,6 +109,53 @@ function makeClient(conn, hello) {
     inputSeq: 0,
   };
   return client;
+}
+
+/* =========================================================
+ *  Валидация клиентского ввода
+ * ========================================================= */
+
+/**
+ * Конечное число в диапазоне. `Number(x) || 0` не годится: Infinity
+ * остаётся Infinity (он truthy), поэтому проверка `isFinite` обязательна.
+ */
+function finiteIn(value, min, max, fallback) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  if (n < min) return min;
+  if (n > max) return max;
+  return n;
+}
+
+/** Вектор взгляда: конечные числа, зажатые по модулю в [-1, 1]. */
+function cleanAxis(value) {
+  return finiteIn(value, -1, 1, 0);
+}
+
+const CHAT_WINDOW = 30;        // сколько строк истории хранит и отдаёт комната
+const CHAT_BURST = 5;          // запас токенов на всплеск
+const CHAT_PER_SECOND = 2;     // устойчивая скорость после всплеска
+
+/**
+ * Токен-бакет на клиента: без него цикл `send({type:'chat'})` держит
+ * event loop и память процесса занятыми бесконечно.
+ */
+function takeChatToken(client, now) {
+  const t = now == null ? Date.now() : now;
+  const bucket = client.chatBucket || (client.chatBucket = { tokens: CHAT_BURST, at: t });
+  const elapsed = Math.max(0, t - bucket.at) / 1000;
+  bucket.tokens = Math.min(CHAT_BURST, bucket.tokens + elapsed * CHAT_PER_SECOND);
+  bucket.at = t;
+  if (bucket.tokens < 1) return false;
+  bucket.tokens -= 1;
+  return true;
+}
+
+/** История чата хранится скользящим окном, а не всем, что прислали. */
+function pushChat(list, entry) {
+  list.push(entry);
+  if (list.length > CHAT_WINDOW) list.splice(0, list.length - CHAT_WINDOW);
+  return list;
 }
 
 /* =========================================================
@@ -172,6 +227,10 @@ function refreshLobby(room) {
   for (const c of room.clients) send(c, lobbyPayload(room, c.id));
 }
 
+function maxImpostors(playerCount) {
+  return playerCount >= 5 ? 2 : 1;
+}
+
 function startRoom(room) {
   if (room.state !== 'lobby' || room.clients.length === 0) return;
   const seed = (Math.random() * 4294967295) >>> 0;
@@ -180,6 +239,7 @@ function startRoom(room) {
   const playerCount = Math.min(MAX_CLIENTS, Math.max(totalHumans + room.settings.bots, totalHumans));
   const match = M.createMatch({
     seed,
+    // createMatch добавляет ровно bots игроков; людей потом сажаем на их места.
     bots: playerCount,
     impostors: room.settings.impostors,
     localId: null,          // людей подключаем отдельно
@@ -198,7 +258,12 @@ function startRoom(room) {
     if (col) applyColor(slot, col, match);
   });
   // Роли заново, чтобы люди не «попали» в уже посчитанного саботажника случайно дважды.
-  const wanted = Math.max(1, Math.min(room.settings.impostors, Math.floor(match.players.length / 3)));
+  // Инвариант: саботажников от 1 до n-1. Без верхней границы комната из
+  // одного человека получала роль импостера единственному игроку.
+  const n = match.players.length;
+  const wanted = n >= 2
+    ? Math.max(1, Math.min(room.settings.impostors, maxImpostors(n), n - 1))
+    : 0;
   const pool = VP.util.makeRng(seed ^ 0xabcdef);
   for (const p of match.players) p.isImpostor = false;
   const shuffled = pool.shuffle(match.players.slice());
@@ -214,6 +279,15 @@ function startRoom(room) {
         type: pt.type, name: pt.name, done: false, progress: 0,
       }));
     }
+  }
+  // createMatch уже выдал инженера, но роли пересобраны вручную выше.
+  // Без повторной выдачи онлайн-игра оставалась без инженера.
+  match.engineerIds = [];
+  const crewPool = match.players.filter((p) => !p.isImpostor);
+  if (crewPool.length >= 3 && !room.settings.noEngineer) {
+    const eng = crewPool[0];
+    eng.role = VP.data.ROLE.ENGINEER;
+    match.engineerIds = [eng.id];
   }
   match.stats.tasksTotal = M.countTasksTotal(match);
   match.humanIds = room.clients.map((c) => c.id);
@@ -260,15 +334,62 @@ function filterEventsFor(events, match, viewerId) {
   return events.filter((m) => m.toAll || (m.toId && m.toId === viewerId) || (m.toImpostors && viewer && viewer.isImpostor));
 }
 
-function tickRoom(room) {
+/** Максимум тиков за один вызов: защита от «догоняющей» смерти event loop. */
+const MAX_CATCHUP_STEPS = 4;
+/** Отставание больше этого считаем потерей времени, а не работой. */
+const MAX_LAG_SECONDS = 2;
+
+/**
+ * Сколько шагов ядра нужно сделать, чтобы догнать реальное время.
+ * Возвращает { steps, lagSeconds }.
+ */
+function catchupPlan(room, now) {
+  const nowMs = now == null ? Date.now() : now;
+  const last = room.lastTickAt || nowMs;
+  const lagSeconds = Math.max(0, (nowMs - last) / 1000);
+  const steps = Math.min(MAX_CATCHUP_STEPS, Math.floor(lagSeconds / M.DT));
+  return { steps, lagSeconds };
+}
+
+function tickRoom(room, now) {
   const match = room.match;
   if (!match) return;
+  // Все люди вышли: держать таймер и доигрывать матч с ботами некому.
+  // Раньше комната крутилась все 10 минут раунда вхолостую, а затем
+  // finishRound отдавал «результат» в пустое лобби.
+  if (room.clients.length === 0) {
+    stopRoom(room);
+    rooms.delete(room.code);
+    return;
+  }
+  const nowMs = now == null ? Date.now() : now;
+  // План считаем ДО перезаписи lastTickAt, иначе отставание всегда 0.
+  const plan = catchupPlan(room, nowMs);
+  room.lastTickAt = nowMs;
   const inputs = {};
   for (const c of room.clients) {
     const p = M.getPlayer(match, c.id);
-    if (p && p.alive) inputs[c.id] = c.lastInput;
+    // Мёртвые тоже двигаются — призраками. Раньше их ввод отбрасывался,
+    // и после смерти игрок до конца матча смотрел на неподвижную картинку.
+    if (p) inputs[c.id] = c.lastInput;
   }
-  M.tick(match, M.DT, inputs);
+  // Ядро считает время тиками. Если event loop просел, тикать один раз
+  // недостаточно: таймер раунда растянется вместе с задержкой. Догоняем
+  // ограниченным числом шагов, а совсем большое отставание (пауза, отладка,
+  // SIGSTOP) честно сдвигает часы матча, чтобы таймеры шли по реальному
+  // времени, а не по счётчику кадров.
+  const steps = Math.max(1, plan.steps);
+  for (let i = 0; i < steps; i++) M.tick(match, M.DT, inputs);
+  if (plan.lagSeconds > MAX_LAG_SECONDS) {
+    const lost = plan.lagSeconds - steps * M.DT;
+    match.time += lost;
+    match.roundTimer = Math.max(0, match.roundTimer - lost);
+    for (const p of match.players) {
+      p.killReadyAt = Math.max(p.killReadyAt, match.time);
+      p.ventCooldownUntil = Math.max(p.ventCooldownUntil, match.time);
+      p.sabotageReadyAt = Math.max(p.sabotageReadyAt, match.time);
+    }
+  }
   room.snapshotFrame++;
   const events = match.events.splice(0, match.events.length);
   const stateMessages = [];
@@ -289,6 +410,7 @@ function tickRoom(room) {
         roundTimer: Math.round(match.roundTimer * 10) / 10,
         tasksDone: M.countTasksDone(match),
         tasksTotal: M.countTasksTotal(match),
+        result: match.result ? { winner: match.result.winner, reason: match.result.reason } : null,
         players: match.players.map((p) => VP.serialize.serializePlayer(p, match, viewer, showAll)),
         sabotage: serializeSabotage(match),
         meeting: serializeMeeting(match, c.id),
@@ -299,21 +421,31 @@ function tickRoom(room) {
 
   if (match.state === M.STATE.END && !room.endHandled) {
     room.endHandled = true;
-    setTimeout(() => {
-      if (room.state !== 'playing') return;
-      room.state = 'lobby';
-      room.endHandled = false;
-      for (const p of match.players) {
-        if (p.bot) continue;
-        const cl = room.clients.find((c) => c.id === p.id);
-        if (cl) cl.ready = false;
-      }
-      if (room.tickHandle) { clearInterval(room.tickHandle); room.tickHandle = null; }
-      room.match = null;
-      refreshLobby(room);
-      broadcast(room, { type: 'backToLobby' });
-    }, 9000);
+    finishRound(room, match, 9000);
   }
+}
+
+/**
+ * Завершает раунд и возвращает комнату в лобби, чтобы можно было играть снова.
+ * delay вынесен параметром: в тестах его можно сделать нулевым.
+ */
+function finishRound(room, match, delay) {
+  setTimeout(() => {
+    if (room.state !== 'playing') return;
+    // Без этой строки комната оставалась в 'playing': лобби рассылалось,
+    // но startRoom() молча выходил, и второй раунд был невозможен.
+    room.state = 'lobby';
+    room.endHandled = false;
+    for (const p of match.players) {
+      if (p.bot) continue;
+      const cl = room.clients.find((c) => c.id === p.id);
+      if (cl) cl.ready = false;
+    }
+    if (room.tickHandle) { clearInterval(room.tickHandle); room.tickHandle = null; }
+    room.match = null;
+    refreshLobby(room);
+    broadcast(room, { type: 'backToLobby' });
+  }, delay == null ? 9000 : delay);
 }
 
 function handleEvent(room, match, ev, out) {
@@ -325,6 +457,9 @@ function handleEvent(room, match, ev, out) {
       // Убийцу не раскрываем: клиентам нужны только тело и место.
       out.push({ type: 'kill', toAll: true, victimId: ev.victimId, x: ev.x, y: ev.y });
       out.push({ type: 'sound', toAll: true, sound: 'kill' });
+      // Жертве — отдельный сигнал: её камера переходит в режим призрака,
+      // а из общего kill она своего персонажа не выделит.
+      out.push({ type: 'selfKilled', toId: ev.victimId, x: ev.x, y: ev.y });
       break;
     }
     case 'report': {
@@ -388,9 +523,10 @@ function handleEvent(room, match, ev, out) {
       out.push({ type: 'vent', toImpostors: true, enter: ev.enter });
       break;
     case 'gameOver': {
-      out.push({ type: 'gameOver', toAll: true, winner: ev.winner, reason: ev.reason });
       const impostors = match.players.filter((p) => p.isImpostor).map((p) => ({ id: p.id, name: p.name, alive: p.alive }));
-      out.push({ type: 'reveal', toAll: true, impostors, players: match.players.map((p) => ({ id: p.id, name: p.name, role: p.isImpostor ? 'impostor' : 'crew', alive: p.alive })) });
+      // reveal раньше gameOver: клиент успевает сохранить роли до показа экрана.
+      out.push({ type: 'reveal', toAll: true, impostors, players: match.players.map((p) => ({ id: p.id, name: p.name, colorId: p.colorId, role: p.isImpostor ? 'impostor' : 'crew', alive: p.alive })) });
+      out.push({ type: 'gameOver', toAll: true, winner: ev.winner, reason: ev.reason });
       break;
     }
     case 'disconnect':
@@ -433,7 +569,7 @@ function onConnection(conn) {
 function handleMessage(client, msg) {
   switch (msg.type) {
     case 'hello': {
-      if (msg.name) client.name = String(msg.name).trim().slice(0, 14) || client.name;
+      if (msg.name) client.name = cleanName(msg.name) || client.name;
       if (msg.colorId && VP.data.COLORS.some((c) => c.id === msg.colorId)) client.colorId = msg.colorId;
       send(client, { type: 'profile', id: client.id, name: client.name, colorId: client.colorId });
       break;
@@ -467,7 +603,7 @@ function handleMessage(client, msg) {
     }
     case 'name': {
       if (msg.name) {
-        client.name = String(msg.name).trim().slice(0, 14) || client.name;
+        client.name = cleanName(msg.name) || client.name;
         if (client.room) refreshLobby(client.room);
       }
       break;
@@ -475,8 +611,10 @@ function handleMessage(client, msg) {
     case 'settings': {
       const room = client.room;
       if (!room || room.hostId !== client.id || room.state !== 'lobby') break;
-      if (msg.impostors) room.settings.impostors = Math.max(1, Math.min(2, msg.impostors | 0));
       if (msg.bots != null) room.settings.bots = Math.max(0, Math.min(9, msg.bots | 0));
+      const maxImp = maxImpostors(room.clients.length + room.settings.bots);
+      if (msg.impostors) room.settings.impostors = Math.max(1, Math.min(maxImp, msg.impostors | 0));
+      else room.settings.impostors = Math.max(1, Math.min(maxImp, room.settings.impostors));
       refreshLobby(room);
       break;
     }
@@ -489,13 +627,18 @@ function handleMessage(client, msg) {
     case 'chat': {
       const room = client.room;
       if (!room) break;
+      const speaker = room.match ? M.getPlayer(room.match, client.id) : null;
+      // Мёртвые не должны подсказывать живым во время матча.
+      if (room.match && (!speaker || !speaker.alive)) break;
       const text = String(msg.text || '').trim().slice(0, 140);
       if (!text) break;
-      room.chat.push({ fromId: client.id, name: client.name, text, at: Date.now() });
+      // Флуд отбрасываем молча: клиенту нечего чинить, а сервер не тонет.
+      if (!takeChatToken(client)) break;
+      pushChat(room.chat, { fromId: client.id, name: client.name, text, at: Date.now() });
       if (room.state === 'lobby') refreshLobby(room);
       else if (room.match && room.match.state === M.STATE.MEETING) {
         const m = room.match.meeting;
-        if (m) m.chat.push({ fromId: client.id, text, name: client.name });
+        if (m) pushChat(m.chat, { fromId: client.id, text, name: client.name });
       }
       if (room.state !== 'lobby') broadcast(room, { type: 'chat', fromId: client.id, name: client.name, text });
       break;
@@ -503,14 +646,15 @@ function handleMessage(client, msg) {
     case 'input': {
       const room = client.room;
       if (!room || !room.match) break;
-      const mx = Number(msg.mx) || 0, my = Number(msg.my) || 0;
+      // Раньше mx/my зажимались, а faceX/faceY — нет: Infinity проходил
+      // в снапшот, оттуда в рендер и ломал картинку всем в комнате.
       client.lastInput = {
-        mx: Math.max(-1, Math.min(1, mx)),
-        my: Math.max(-1, Math.min(1, my)),
-        faceX: Number(msg.faceX) || 0,
-        faceY: Number(msg.faceY) || 0,
+        mx: cleanAxis(msg.mx),
+        my: cleanAxis(msg.my),
+        faceX: cleanAxis(msg.faceX),
+        faceY: finiteIn(msg.faceY, -1, 1, 1),
       };
-      client.inputSeq = msg.seq || 0;
+      client.inputSeq = finiteIn(msg.seq, 0, Number.MAX_SAFE_INTEGER, client.inputSeq);
       break;
     }
     case 'action':
@@ -535,16 +679,26 @@ function handleAction(client, msg) {
       if (!res.ok) send(client, { type: 'actionFailed', action: act.type, reason: msg.reasonSeq });
       break;
     }
-    case 'sabotage':
-      M.action(match, client.id, act);
+    case 'sabotage': {
+      const res = M.action(match, client.id, act);
+      // Раньше отказ приходил молча: импостер жал саботаж и не понимал,
+      // почему ничего не произошло (кулдаун? уже активен? не он?).
+      if (!res.ok) send(client, { type: 'actionFailed', action: act.type, reason: msg.reasonSeq });
       break;
+    }
     case 'reactorPad':
       M.action(match, client.id, act);
       break;
     case 'fixLights': {
-      // Валидация: только у электрощита и только с решённой мини-игрой.
+      // Валидация: обычный член экипажа — только у электрощита, инженер — издалека.
       const pt = VP.ship.sabotagePoints.lights;
-      if (Math.hypot(pt.x - p.body.x, pt.y - p.body.y) < 70 && act.solved) M.action(match, client.id, { type: 'fixLights' });
+      const far = Math.hypot(pt.x - p.body.x, pt.y - p.body.y) >= 70;
+      if ((!M.isEngineer(p) && far) || !act.solved) {
+        send(client, { type: 'actionFailed', action: act.type, reason: msg.reasonSeq });
+        break;
+      }
+      const res = M.action(match, client.id, { type: 'fixLights' });
+      if (!res.ok) send(client, { type: 'actionFailed', action: act.type, reason: msg.reasonSeq });
       break;
     }
     case 'o2Open': {
@@ -558,8 +712,12 @@ function handleAction(client, msg) {
     case 'taskComplete': {
       const t = (p.tasks || []).find((x) => x.uid === act.uid);
       if (!t || t.done) break;
-      if (Math.hypot(t.x - p.body.x, t.y - p.body.y) > 60) { send(client, { type: 'taskRejected', uid: act.uid }); break; }
-      M.action(match, client.id, { type: 'taskComplete', uid: act.uid });
+      const range = VP.data.BALANCE.taskDistance * 1.35;
+      if (Math.hypot(t.x - p.body.x, t.y - p.body.y) > range) { send(client, { type: 'taskRejected', uid: act.uid }); break; }
+      // Ядро тоже валидирует задание (дистанция, состояние матча, живость):
+      // без проверки res.ok клиент получал taskAccepted на отказ.
+      const res = M.action(match, client.id, { type: 'taskComplete', uid: act.uid });
+      if (!res.ok) { send(client, { type: 'taskRejected', uid: act.uid }); break; }
       send(client, { type: 'taskAccepted', uid: act.uid, tasksDone: M.countTasksDone(match), tasksTotal: M.countTasksTotal(match) });
       break;
     }
@@ -578,5 +736,5 @@ function stats() {
 
 module.exports = {
   onConnection, stats, rooms,
-  _test: { startRoom, handleEvent, filterEventsFor },
+  _test: { startRoom, tickRoom, handleMessage, handleEvent, filterEventsFor, finishRound },
 };

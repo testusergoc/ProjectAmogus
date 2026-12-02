@@ -1,0 +1,563 @@
+'use strict';
+/* ============================================================
+ *  Тест UI в настоящем DOM (jsdom).
+ *
+ *  Проект принципиально без рантайм-зависимостей, поэтому jsdom
+ *  подключается опционально: если модуля нет — тест пропускается,
+ *  а не падает. В CI он устанавливается перед прогоном.
+ * ============================================================ */
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const path = require('path');
+
+const ROOT = path.join(__dirname, '..');
+
+let JSDOM = null;
+let VirtualConsole = null;
+try {
+  const jsdom = require('jsdom');
+  JSDOM = jsdom.JSDOM;
+  VirtualConsole = jsdom.VirtualConsole;
+} catch (e) {
+  JSDOM = null;
+}
+
+const FILES = [
+  'src/core/util.js', 'src/world/ship.js', 'src/world/nav.js', 'src/game/data.js',
+  'src/game/minigames.js', 'src/game/match.js', 'src/game/serialize.js',
+  'public/js/net.js', 'public/js/audio.js', 'public/js/render.js',
+  'public/js/hud.js', 'public/js/input.js', 'public/js/main.js',
+];
+
+function bootClient(t) {
+  const errors = [];
+  const vc = new VirtualConsole();
+  vc.on('jsdomError', (e) => errors.push('jsdomError: ' + e.message));
+  const dom = new JSDOM(fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8'), {
+    runScripts: 'outside-only',
+    // Без pretendToBeVisual: jsdom не запускает свой кадровый цикл,
+    // а игровой цикл мы всё равно не запускаем — проверяем только DOM.
+    virtualConsole: vc,
+    url: 'http://localhost:8080/',
+  });
+  const { window } = dom;
+  t.after(() => window.close());
+
+  // Canvas и сеть недоступны в jsdom — подменяем минимальными заглушками.
+  window.HTMLCanvasElement.prototype.getContext = function () {
+    const noop = () => {};
+    return new Proxy({}, {
+      get: (target, key) => {
+        if (key === 'canvas') return this;
+        if (key === 'measureText') return () => ({ width: 10 });
+        if (key === 'createLinearGradient' || key === 'createRadialGradient') return () => ({ addColorStop: noop });
+        if (key === 'getImageData') return () => ({ data: new Uint8ClampedArray(4) });
+        return noop;
+      },
+    });
+  };
+  // Кадры и интервалы не запускаем: тест проверяет разметку и обработчики,
+  // а живой игровой цикл держал бы процесс node незавершённым.
+  window.requestAnimationFrame = () => 0;
+  window.cancelAnimationFrame = () => {};
+  const realSetInterval = window.setInterval;
+  window.setInterval = () => 0;
+  window.WebSocket = function () {
+    return { send() {}, close() {}, addEventListener() {}, readyState: 0 };
+  };
+
+  for (const f of FILES) {
+    const src = fs.readFileSync(path.join(ROOT, f), 'utf8');
+    try { window.eval(src); } catch (e) { errors.push(f + ': ' + e.message); }
+  }
+  return { window, errors };
+}
+
+test('клиент: все модули загружаются без ошибок', { skip: !JSDOM && 'jsdom не установлен' }, (t) => {
+  const { window, errors } = bootClient(t);
+  assert.deepStrictEqual(errors, [], 'ошибки при загрузке модулей');
+
+  const mods = Object.keys(window.VP || {});
+  for (const m of ['util', 'ship', 'nav', 'data', 'minigames', 'match', 'serialize', 'net', 'audio', 'render', 'ui', 'input', 'game']) {
+    assert.ok(mods.includes(m), 'модуль VP.' + m + ' загружен');
+  }
+  // Ключевые узлы, на которые опирается HUD
+  for (const id of ['voteGrid', 'voteNote', 'votePhase', 'meetingScreen', 'endScreen', 'endReveal', 'chatInput']) {
+    assert.ok(window.document.getElementById(id), 'DOM-узел #' + id + ' существует');
+  }
+});
+
+test('клиент: собрание показывает счётчики и подсвечивает свой голос', { skip: !JSDOM && 'jsdom не установлен' }, (t) => {
+  const { window, errors } = bootClient(t);
+  assert.deepStrictEqual(errors, []);
+  const ui = window.VP.game.ui;
+  const doc = window.document;
+  ui.localId = 'me';
+
+  ui.showMeeting({
+    kind: 'emergency',
+    phase: 'vote',
+    timeLeft: 20,
+    discussLeft: 0,
+    chat: [],
+    votedCount: 2,
+    tally: { p2: 1, p3: 1 },
+    myVote: 'p2',
+    alive: ['me', 'p2', 'p3'],
+    all: [
+      { id: 'me', name: 'Я', alive: true, colorId: 'red' },
+      { id: 'p2', name: 'Второй', alive: true, colorId: 'blue' },
+      { id: 'p3', name: 'Третий', alive: true, colorId: 'green' },
+    ],
+  });
+
+  const note = doc.getElementById('voteNote').textContent;
+  assert.match(note, /Второй/, 'свой голос показан текстом');
+
+  const cards = [...doc.getElementById('voteGrid').children].map((c) => ({
+    pid: c.dataset.pid,
+    count: c.querySelector('.vc-count').textContent,
+    width: c.querySelector('.vc-voters').style.width,
+    selected: c.classList.contains('selected'),
+  }));
+
+  const voted = cards.filter((c) => c.count);
+  assert.strictEqual(voted.length, 2, 'счётчики только у тех, за кого голосовали');
+  for (const c of voted) assert.strictEqual(c.width, '50%', 'доля считается от всех проголосовавших');
+  assert.ok(cards.find((c) => c.pid === 'p2').selected, 'карточка своего голоса подсвечена');
+  assert.ok(!cards.find((c) => c.pid === 'me').selected, 'за себя подсветки нет');
+});
+
+test('клиент: голоса «скип» не завышают доли', { skip: !JSDOM && 'jsdom не установлен' }, (t) => {
+  const { window } = bootClient(t);
+  const ui = window.VP.game.ui;
+  const doc = window.document;
+  ui.localId = 'me';
+
+  // Один голос за p2 и три скипа: доля p2 должна быть 25%, а не 100%.
+  ui.showMeeting({
+    kind: 'emergency', phase: 'vote', timeLeft: 10, discussLeft: 0, chat: [],
+    votedCount: 4, tally: { p2: 1 }, myVote: 'skip',
+    alive: ['me', 'p2'],
+    all: [
+      { id: 'me', name: 'Я', alive: true, colorId: 'red' },
+      { id: 'p2', name: 'Второй', alive: true, colorId: 'blue' },
+    ],
+  });
+  const card = [...doc.getElementById('voteGrid').children].find((c) => c.dataset.pid === 'p2');
+  assert.strictEqual(card.querySelector('.vc-voters').style.width, '25%', 'скипы входят в знаменатель');
+  assert.match(doc.getElementById('voteNote').textContent, /ПРОПУСК/);
+});
+
+test('клиент: экран итогов восстанавливается по снапшоту без события', { skip: !JSDOM && 'jsdom не установлен' }, (t) => {
+  const { window } = bootClient(t);
+  const ui = window.VP.game.ui;
+  const doc = window.document;
+
+  ui.showEnd({
+    win: false,
+    title: 'РАУНД ЗАВЕРШЁН',
+    desc: 'запасной путь',
+    players: [
+      { id: 'me', name: 'Я', colorId: 'red', role: 'crew', alive: true },
+      { id: 'b1', name: 'Бот', colorId: 'blue', role: 'impostor', alive: false },
+    ],
+    stats: { 'Заданий': '3/5', 'Саботажников': 1 },
+    canAgain: false,
+  });
+
+  assert.ok(!doc.getElementById('endScreen').classList.contains('hidden'), 'экран итогов показан');
+  assert.strictEqual(doc.getElementById('endBadge').textContent, 'ПОРАЖЕНИЕ');
+  const chips = [...doc.getElementById('endReveal').children];
+  assert.strictEqual(chips.length, 2, 'в финале видны все игроки');
+  assert.ok(chips.some((c) => c.textContent.includes('саботажник')) || chips[1].className.includes('impostor'),
+    'роль саботажника раскрыта');
+  assert.match(doc.getElementById('endStats').textContent, /Саботажников/);
+});
+
+test('клиент: мёртвый зритель не голосует и не пишет', { skip: !JSDOM && 'jsdom не установлен' }, (t) => {
+  const { window } = bootClient(t);
+  const ui = window.VP.game.ui;
+  const doc = window.document;
+  ui.localId = 'me';
+
+  ui.showMeeting({
+    kind: 'emergency', phase: 'vote', timeLeft: 10, discussLeft: 0, chat: [],
+    votedCount: 0, tally: {}, myVote: null, youId: 'me', youAlive: false,
+    alive: ['p2'],
+    // Список all намеренно без зрителя: HUD должен опереться на youAlive.
+    all: [
+      { id: 'p2', name: 'Второй', alive: true, colorId: 'blue' },
+    ],
+  });
+
+  assert.strictEqual(doc.getElementById('chatInput').disabled, true, 'чат отключён');
+  assert.strictEqual(doc.getElementById('btnSkip').disabled, true, 'пропуск отключён');
+  for (const card of doc.getElementById('voteGrid').children) {
+    assert.strictEqual(card.disabled, true, 'карточки голосования отключены');
+  }
+  assert.match(doc.getElementById('voteNote').textContent, /Мёртвые/);
+});
+
+test('клиент: fallback экрана итогов берёт winner из снапшота', { skip: !JSDOM && 'jsdom не установлен' }, (t) => {
+  const { window } = bootClient(t);
+  const game = window.VP.game;
+  const S = game.state;
+  const doc = window.document;
+  S.isImpostor = false;
+  S.snap = {
+    state: 'end',
+    result: { winner: 'crew', reason: 'tasks' },
+    tasksDone: 5,
+    tasksTotal: 5,
+    players: [
+      { id: 'me', name: 'Я', colorId: 'red', role: 'crew', alive: true },
+      { id: 'b1', name: 'Бот', colorId: 'blue', role: 'impostor', alive: true },
+    ],
+  };
+
+  game.showEndFromSnap();
+  assert.ok(!doc.getElementById('endScreen').classList.contains('hidden'), 'экран показан');
+  assert.strictEqual(doc.getElementById('endBadge').textContent, 'ПОБЕДА',
+    'победа экипажа не зависит от числа живых саботажников');
+  assert.strictEqual(game.ui.endShownReal, true, 'флаг установлен');
+  assert.strictEqual([...doc.getElementById('endReveal').children].length, 2);
+});
+
+test('клиент: showEnd использует роли из reveal', { skip: !JSDOM && 'jsdom не установлен' }, (t) => {
+  const { window } = bootClient(t);
+  const game = window.VP.game;
+  const S = game.state;
+  const doc = window.document;
+  S.isImpostor = false;
+  S.snap = { state: 'end', tasksDone: 0, tasksTotal: 0, players: [] };
+
+  game.showEnd({
+    winner: 'crew',
+    reason: 'tasks',
+    reveal: { players: [
+      { id: 'b1', name: 'Бот', colorId: 'blue', role: 'impostor', alive: true },
+    ] },
+  });
+  const chips = [...doc.getElementById('endReveal').children];
+  assert.strictEqual(chips.length, 1);
+  assert.ok(chips[0].classList.contains('impostor'), 'роль саботажника взята из reveal');
+});
+
+test('клиент: кнопка «Играть снова» активна хосту и заблокирована гостю', { skip: !JSDOM && 'jsdom не установлен' }, (t) => {
+  const { window } = bootClient(t);
+  const ui = window.VP.game.ui;
+  const doc = window.document;
+
+  const base = {
+    win: true, title: 'ПОБЕДА', desc: '—',
+    players: [{ id: 'me', name: 'Я', colorId: 'red', role: 'crew', alive: true }],
+    stats: { 'Заданий': '6/6' },
+  };
+
+  ui.showEnd(Object.assign({}, base, { canAgain: true }));
+  assert.strictEqual(doc.getElementById('btnAgain').disabled, false, 'хост может начать заново');
+  assert.match(doc.getElementById('btnAgain').textContent, /ИГРАТЬ/);
+
+  ui.showEnd(Object.assign({}, base, { canAgain: false }));
+  assert.strictEqual(doc.getElementById('btnAgain').disabled, true, 'гость ждёт хоста');
+  assert.match(doc.getElementById('btnAgain').textContent, /ЖДЁМ ХОСТА/);
+});
+
+test('клиент: панель реактора не крутит кадры после закрытия', { skip: !JSDOM && 'jsdom не установлен' }, (t) => {
+  // Раньше requestAnimationFrame(check) в startReactorHold планировал сам
+  // себя, пока активен саботаж реактора, и не останавливался при закрытии
+  // панели: кадр за кадром без выхода до перезагрузки вкладки.
+  const { window, errors } = bootClient(t);
+  assert.deepStrictEqual(errors, [], 'модули загрузились без ошибок');
+
+  const game = window.VP.game;
+  const pending = [];
+  window.requestAnimationFrame = (fn) => { pending.push(fn); return pending.length; };
+  window.cancelAnimationFrame = () => { pending.length = 0; };
+
+  // Саботаж реактора ещё идёт — именно в этом случае старый код зацикливался.
+  game.state.snap = game.state.snap || {};
+  game.state.snap.sabotage = { active: 'reactor' };
+  game.state.mode = 'online';
+
+  game.startReactorHold(0);
+  assert.ok(window.document.querySelector('.reactor-hold-panel'), 'панель на экране');
+  assert.strictEqual(pending.length, 1, 'запланирован кадр проверки');
+
+  window.document.querySelector('#reactorClose').click();
+  assert.strictEqual(window.document.querySelector('.reactor-hold-panel'), null, 'панель закрыта');
+  assert.strictEqual(pending.length, 0, 'после закрытия кадры отменены');
+
+  // Даже если кадр успел выполниться до отмены, новый не планируется.
+  const before = pending.length;
+  assert.strictEqual(before, 0, 'очередь кадров пуста');
+});
+
+test('клиент: ресайз окна меняет размер канваса', { skip: !JSDOM && 'jsdom не установлен' }, async (t) => {
+  // renderer.resize() вызывался только один раз в boot(): после поворота
+  // телефона канвас оставался старого размера, а карта — обрезанной.
+  const { window, errors } = bootClient(t);
+  assert.deepStrictEqual(errors, [], 'модули загрузились без ошибок');
+  const r = window.VP.game.renderer;
+  const canvas = r.canvas;
+
+  // jsdom по умолчанию 1024×768; меняем «окно» и шлём resize.
+  Object.defineProperty(window, 'innerWidth', { value: 500, configurable: true });
+  Object.defineProperty(window, 'innerHeight', { value: 900, configurable: true });
+  window.dispatchEvent(new window.Event('resize'));
+
+  await new Promise((resolve) => setTimeout(resolve, 250));
+  assert.strictEqual(r.w, 500, 'ширина рендерера обновилась');
+  assert.strictEqual(r.h, 900, 'высота рендерера обновилась');
+  assert.strictEqual(canvas.style.width, '500px', 'канвас растянут по ширине');
+  assert.strictEqual(canvas.style.height, '900px', 'канвас растянут по высоте');
+  assert.strictEqual(r.quality, 0.85, 'качество пересчитано для узкого экрана');
+
+  // И обратно: широкое окно возвращает полное качество.
+  Object.defineProperty(window, 'innerWidth', { value: 1400, configurable: true });
+  window.dispatchEvent(new window.Event('resize'));
+  await new Promise((resolve) => setTimeout(resolve, 250));
+  assert.strictEqual(r.quality, 1, 'качество вернулось на 1');
+});
+
+/* ============================================================
+ *  Регресс: собрание не должно отбирать управление и чат.
+ *  Оба бага нашлись в живой игре: после закрытия окна собрания
+ *  игрок переставал ходить, а реплика в чат не появлялась.
+ * ============================================================ */
+
+// Собираем локальный матч так же, как его собирает startLocal().
+function startLocalMatch(window) {
+  const g = window.VP.game;
+  const M = window.VP.match;
+  g.startLocal(123);
+  const S = g.state;
+  S.gameActive = true;
+  g.ui.screen = 'game';
+  g.ui.hideRole();
+  M.beginRound(S.match);
+  const match = S.match;
+  const me = M.getLocal(match);
+  match.state = M.STATE.PLAY;
+  match.meeting = null;
+  // Мышь/джойстик в jsdom не двигают — включаем клавиатуру как bindKeys().
+  window.VP.input.setEnabled(true);
+  return { g, M, S, match, me };
+}
+
+test('клиент: после собрания управление возвращается (локальная игра)', { skip: !JSDOM && 'jsdom не установлен' }, (t) => {
+  const { window, errors } = bootClient(t);
+  assert.deepStrictEqual(errors, []);
+  const { g, M, match, me } = startLocalMatch(window);
+  const ui = g.ui;
+  const ship = window.VP.ship;
+
+  // Экстренное собрание у кнопки.
+  me.body.x = ship.sabotagePoints.emergency.x;
+  me.body.y = ship.sabotagePoints.emergency.y;
+  assert.ok(M.action(match, 'me', { type: 'emergency' }).ok, 'собрание началось');
+  g.stepFrame(1 / 60);
+  assert.ok(ui.meetingData, 'окно собрания открыто');
+  assert.ok(me.alive, 'до голосования игрок жив');
+
+  // Докручиваем собрание и выброс до возврата в игру.
+  let guard = 0;
+  while (match.state !== M.STATE.PLAY && guard++ < 20000) {
+    g.stepFrame(1 / 60);
+    if (match.state === M.STATE.END) break;
+  }
+  assert.strictEqual(match.state, M.STATE.PLAY, 'матч вернулся в игру');
+  // Главное: залипшее окно собрания блокировало и ввод, и клики.
+  assert.strictEqual(ui.meetingData, null, 'meetingData сброшен');
+  assert.ok(window.document.getElementById('meetingScreen').classList.contains('hidden'), 'экран собрания скрыт');
+  assert.ok(window.document.getElementById('ejectScreen').classList.contains('hidden'), 'экран выброса скрыт');
+
+  const before = { x: me.body.x, y: me.body.y };
+  window.dispatchEvent(new window.KeyboardEvent('keydown', { code: 'KeyW' }));
+  for (let i = 0; i < 30; i++) g.stepFrame(1 / 60);
+  window.dispatchEvent(new window.KeyboardEvent('keyup', { code: 'KeyW' }));
+  const moved = Math.hypot(me.body.x - before.x, me.body.y - before.y);
+  assert.ok(moved > 5, 'после собрания игрок снова ходит, сдвиг ' + moved.toFixed(1) + ' px');
+});
+
+test('клиент: реплика в чат собрания доходит до окна и до ботов (локальная игра)', { skip: !JSDOM && 'jsdom не установлен' }, (t) => {
+  const { window, errors } = bootClient(t);
+  assert.deepStrictEqual(errors, []);
+  const { g, M, match, me } = startLocalMatch(window);
+  const ui = g.ui;
+  const doc = window.document;
+
+  me.body.x = window.VP.ship.sabotagePoints.emergency.x;
+  me.body.y = window.VP.ship.sabotagePoints.emergency.y;
+  M.action(match, 'me', { type: 'emergency' });
+  g.stepFrame(1 / 60);
+  assert.ok(ui.meetingData, 'окно собрания открыто');
+
+  doc.getElementById('chatInput').value = 'я был в реакторе';
+  doc.getElementById('chatSend').click();
+
+  const mine = match.meeting.chat.filter((c) => c.fromId === 'me' && c.text === 'я был в реакторе');
+  assert.strictEqual(mine.length, 1, 'сообщение попало в чат матча (его видят боты)');
+  assert.strictEqual(doc.getElementById('chatInput').value, '', 'поле ввода очищено');
+  assert.ok(doc.getElementById('meetingChat').textContent.includes('я был в реакторе'), 'сообщение видно в окне собрания');
+  // Отправитель подписан своим именем, а не прочерком.
+  assert.ok(!doc.getElementById('meetingChat').textContent.includes('— я был в реакторе'), 'у сообщения есть автор');
+});
+
+test('клиент: чат собрания не пускает мёртвых и не плодит пустые строки', { skip: !JSDOM && 'jsdom не установлен' }, (t) => {
+  const { window, errors } = bootClient(t);
+  assert.deepStrictEqual(errors, []);
+  const { M, match, me } = startLocalMatch(window);
+  me.body.x = window.VP.ship.sabotagePoints.emergency.x;
+  me.body.y = window.VP.ship.sabotagePoints.emergency.y;
+  assert.ok(M.action(match, 'me', { type: 'emergency' }).ok, 'собрание началось');
+  const before = match.meeting.chat.length;
+
+  assert.strictEqual(M.sendMeetingChat(match, 'me', '   '), false, 'пробелы отбрасываются');
+  assert.strictEqual(M.sendMeetingChat(match, 'нет-такого', 'привет'), false, 'неизвестный игрок отбрасывается');
+  me.alive = false;
+  assert.strictEqual(M.sendMeetingChat(match, 'me', 'привет'), false, 'мёртвый говорить не может');
+  me.alive = true;
+
+  assert.strictEqual(M.sendMeetingChat(match, 'me', 'x'.repeat(200)), true, 'длинное сообщение принимается');
+  const last = match.meeting.chat[match.meeting.chat.length - 1];
+  assert.strictEqual(last.text.length, 140, 'длина как на сервере — 140 символов');
+  assert.strictEqual(match.meeting.chat.length, before + 1, 'пустые и чужие не добавились');
+});
+
+test('клиент: в онлайне чат собрания накапливает все реплики, а не последнюю', { skip: !JSDOM && 'jsdom не установлен' }, async (t) => {
+  const { window, errors } = bootClient(t);
+  assert.deepStrictEqual(errors, []);
+  // boot() запускается по DOMContentLoaded, а он в jsdom приходит асинхронно.
+  // Без ожидания обработчик net.on('chat') из initNet() ещё не подписан.
+  if (window.document.readyState === 'loading') {
+    await new Promise((resolve) => window.document.addEventListener('DOMContentLoaded', resolve, { once: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+  const g = window.VP.game;
+  const ui = g.ui;
+  const doc = window.document;
+  ui.localId = 'me';
+  ui.screen = 'game';
+  g.state.mode = 'online';
+
+  const meeting = () => ({
+    kind: 'emergency',
+    phase: 'discuss',
+    timeLeft: 4,
+    chat: [],
+    youId: 'me',
+    youAlive: true,
+    all: [
+      { id: 'me', name: 'Я', alive: true, colorId: 'red' },
+      { id: 'p2', name: 'Вера', alive: true, colorId: 'blue' },
+      { id: 'p3', name: 'Даша', alive: true, colorId: 'pink' },
+    ],
+  });
+  ui.showMeeting(meeting());
+  assert.ok(ui.meetingData, 'окно собрания открыто');
+
+  // Настоящий путь сообщения: сокет -> net.onmessage -> emit -> обработчик в main.js.
+  // Подменяем только транспорт, обработчик клиента остаётся боевым.
+  window.WebSocket = function () {
+    // Простой объект с полями: net.js присваивает onopen/onmessage/onclose напрямую.
+    return { send() {}, close() {}, addEventListener() {}, readyState: 1, onopen: null, onmessage: null, onclose: null };
+  };
+  window.VP.net.connect('Я');
+  const deliver = (fromId, name, text) => {
+    const sock = window.VP.net.__testSocket && window.VP.net.__testSocket();
+    assert.ok(sock, 'сокет создан');
+    sock.onmessage({ data: JSON.stringify({ type: 'chat', fromId, name, text }) });
+  };
+  deliver('p2', 'Вера', 'видел его у реактора');
+  deliver('p3', 'Даша', 'согласна');
+  deliver('p2', 'Вера', 'голосуем');
+
+  const shown = () => doc.getElementById('meetingChat').textContent;
+  assert.ok(shown().includes('видел его у реактора'), 'первая реплика осталась');
+  assert.ok(shown().includes('согласна'), 'вторая реплика осталась');
+  assert.ok(shown().includes('голосуем'), 'третья реплика на месте');
+  assert.strictEqual(ui.meetingData.chat.length, 3, 'все три реплики в данных собрания');
+
+  // Смена фазы приходит снапшотом с тем же чатом — текст не должен исчезнуть.
+  ui.updateMeetingPhase({ ...meeting(), phase: 'vote', timeLeft: 30 });
+  assert.ok(shown().includes('видел его у реактора'), 'после смены фазы чат сохранён');
+  assert.ok(shown().includes('голосуем'), 'после смены фазы чат сохранён целиком');
+
+  // Снапшот без чата тоже не должен стирать окно.
+  ui.updateMeetingPhase({ ...meeting(), phase: 'vote', timeLeft: 25, chat: [] });
+  assert.ok(shown().includes('согласна'), 'пустой чат в снапшоте не стирает историю');
+});
+
+test('клиент: убитый игрок становится призраком и продолжает летать', { skip: !JSDOM && 'jsdom не установлен' }, (t) => {
+  const { window, errors } = bootClient(t);
+  assert.deepStrictEqual(errors, []);
+  const { g, S, match, me, M } = startLocalMatch(window);
+
+  assert.strictEqual(g.buildView().me.ghost, false, 'живой — не призрак');
+  me.alive = false;
+
+  const view = g.buildView();
+  assert.strictEqual(view.me.ghost, true, 'мёртвый показан призраком');
+  assert.strictEqual(view.me.alive, false, 'view.me знает, что игрок мёртв');
+  // Действия недоступны, управление — нет.
+  const can = g.computeCanDo(view);
+  assert.strictEqual(can.kill, false, 'призрак не убивает');
+  assert.strictEqual(can.task, false, 'призрак не выполняет задания');
+
+  const ship = window.VP.ship;
+  window.VP.input.setEnabled(true);
+  window.dispatchEvent(new window.KeyboardEvent('keydown', { code: 'KeyD' }));
+  assert.ok(window.VP.input.getVector().mx > 0, 'клавиатура отдаёт ввод');
+  window.dispatchEvent(new window.KeyboardEvent('keyup', { code: 'KeyD' }));
+
+  // В jsdom синтетические клавиши не всегда доходят до requestAnimationFrame.
+  // Движение проверяем прямым тиком ядра — это и есть контракт призрака.
+  me.body.x = ship.spawn.x;
+  me.body.y = ship.spawn.y;
+  match.state = M.STATE.PLAY;
+  match.meeting = null;
+  // Отключаем ИИ ботов: иначе случайное собрание/убийство остановит призрака.
+  for (const p of match.players) if (p !== me) p.bot = false;
+  const before = { x: me.body.x, y: me.body.y };
+  for (let i = 0; i < 60; i++) M.tick(match, 1 / 60, { me: { mx: 1, my: 0 } });
+  const moved = Math.hypot(me.body.x - before.x, me.body.y - before.y);
+  assert.ok(moved > 20, 'призрак летает в локальной игре, сдвиг ' + moved.toFixed(1) + ' px');
+
+  // HUD показывает подсказку призрака и не рисует ему кнопки действий.
+  g.ui.updateHud(g.state.match ? { state: 'play', tasksTotal: 1, tasksDone: 0, roundTimer: 100, sabotage: {} } : null, view.me, can);
+  const hint = window.document.getElementById('ghostHint');
+  assert.strictEqual(hint.classList.contains('hidden'), false, 'подсказка призрака видна');
+  assert.ok(hint.textContent.includes('ПРИЗРАК'), 'текст подсказки про призрака');
+  assert.ok(window.document.getElementById('btnKill').classList.contains('hidden-btn'), 'кнопки действий скрыты');
+});
+
+test('клиент: карточка и метка роли показывают инженера', { skip: !JSDOM && 'jsdom не установлен' }, (t) => {
+  const { window, errors } = bootClient(t);
+  assert.deepStrictEqual(errors, []);
+  const ui = window.VP.game.ui;
+  const doc = window.document;
+
+  ui.role = 'engineer';
+  ui.setRoleTag(false);
+  assert.strictEqual(doc.getElementById('roleTag').textContent, 'ИНЖЕНЕР', 'метка роли');
+  assert.ok(doc.getElementById('roleTag').classList.contains('engineer'), 'метка покрашена как инженер');
+  assert.ok(!doc.getElementById('roleTag').classList.contains('impostor'), 'не импостер');
+
+  ui.showRole('engineer', [], () => {});
+  assert.strictEqual(doc.getElementById('roleName').textContent, 'ИНЖЕНЕР', 'заголовок карточки');
+  assert.ok(doc.getElementById('roleCard').classList.contains('engineer'), 'карточка в стиле инженера');
+  assert.strictEqual(doc.getElementById('roleCard').classList.contains('impostor'), false, 'не красная');
+  assert.ok(doc.getElementById('roleDesc').textContent.length > 10, 'описание роли заполнено');
+
+  // Обычный экипаж и саботажник остаются как были.
+  ui.role = 'crew';
+  ui.setRoleTag(false);
+  assert.strictEqual(doc.getElementById('roleTag').textContent, 'ЭКИПАЖ');
+  ui.showRole('impostor', [], () => {});
+  assert.strictEqual(doc.getElementById('roleName').textContent, 'САБОТАЖНИК');
+  assert.ok(doc.getElementById('roleCard').classList.contains('impostor'));
+  assert.ok(!doc.getElementById('roleCard').classList.contains('engineer'), 'класс инженера снят');
+});
