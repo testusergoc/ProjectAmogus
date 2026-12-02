@@ -584,3 +584,50 @@ test('саботаж не чинится вне STATE.PLAY', () => {
   m.state = M.STATE.PLAY;
   assert.strictEqual(M.action(m, crew.id, { type: 'fixLights' }).ok, true);
 });
+
+test('панель реактора с мусорным индексом не роняет сервер', () => {
+  const m = play(make(120), 3);
+  m.state = M.STATE.PLAY;
+  m.meeting = null;
+  const imp = m.players.find((p) => p.isImpostor);
+  imp.sabotageReadyAt = 0;
+  m.sabotage.active = null;
+  assert.strictEqual(M.action(m, imp.id, { type: 'sabotage', kind: 'reactor' }).ok, true);
+
+  // Раньше любой такой вызов бросал TypeError и убивал процесс сервера.
+  for (const bad of [7, -1, 'x', null, 1.5, 100500]) {
+    const res = M.action(m, imp.id, { type: 'reactorPad', index: bad, holding: true });
+    assert.strictEqual(res.ok, false, 'индекс ' + String(bad) + ' отклонён');
+  }
+  assert.deepStrictEqual(m.sabotage.pads, [false, false], 'панели не тронуты');
+  assert.strictEqual(m.sabotage.active, 'reactor', 'саботаж продолжается');
+});
+
+test('реактор чинится только двумя живыми у панелей', () => {
+  const m = play(make(121), 4);
+  m.state = M.STATE.PLAY;
+  m.meeting = null;
+  const imp = m.players.find((p) => p.isImpostor);
+  imp.sabotageReadyAt = 0;
+  m.sabotage.active = null;
+  M.action(m, imp.id, { type: 'sabotage', kind: 'reactor' });
+
+  const pads = VP.ship.reactorPads;
+  const crew = m.players.filter((p) => p.alive && !p.isImpostor).slice(0, 2);
+
+  // Одна панель — саботаж не снимается.
+  crew[0].body.x = pads[0].x; crew[0].body.y = pads[0].y;
+  assert.strictEqual(M.action(m, crew[0].id, { type: 'reactorPad', index: 0, holding: true }).ok, true);
+  assert.strictEqual(m.sabotage.active, 'reactor', 'одной панели мало');
+
+  // Держать панель издалека нельзя.
+  crew[1].body.x = pads[1].x + 400; crew[1].body.y = pads[1].y;
+  M.action(m, crew[1].id, { type: 'reactorPad', index: 1, holding: true });
+  assert.strictEqual(m.sabotage.pads[1], false, 'издалека панель не держится');
+  assert.strictEqual(m.sabotage.active, 'reactor');
+
+  // Вторая панель у нужной точки — саботаж снят.
+  crew[1].body.x = pads[1].x; crew[1].body.y = pads[1].y;
+  M.action(m, crew[1].id, { type: 'reactorPad', index: 1, holding: true });
+  assert.strictEqual(m.sabotage.active, null, 'реактор починен');
+});
