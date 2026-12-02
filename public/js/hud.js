@@ -320,12 +320,15 @@
       if (sab && sab.active) {
         const def = VP.data.SABOTAGES.find((s) => s.id === sab.active);
         banner.classList.remove('hidden');
-        banner.classList.remove('o2', 'lights');
+        banner.classList.remove('o2', 'lights', 'doors');
         if (sab.active === 'o2') banner.classList.add('o2');
         else if (sab.active === 'lights') banner.classList.add('lights');
+        else if (sab.active === 'doors') banner.classList.add('doors');
         $('sabText').textContent = def ? def.name : sab.active.toUpperCase();
         $('sabTimer').textContent = sab.active === 'lights' ? 'СВЕТ' : U.formatTime(Math.max(0, sab.timer));
         if (sab.active === 'lights' && sab.fixed && sab.fixed.lights) $('sabTimer').textContent = 'ЧИНИТСЯ';
+        // Двери не чинят: плашка прямо говорит, что их надо переждать.
+        if (sab.active === 'doors') $('sabTimer').textContent = U.formatTime(Math.max(0, sab.timer)) + ' · ЖДАТЬ';
       } else banner.classList.add('hidden');
       // Кнопки
       this.updateActionButtons(snap, localPlayer, canDo);

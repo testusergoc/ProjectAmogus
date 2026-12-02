@@ -157,9 +157,11 @@
   /* =========================================================
    *  Локальная игра (в браузере, с ботами)
    * ========================================================= */
-  function startLocal() {
+  function startLocal(fixedSeed) {
     VP.audio.unlock();
-    const seed = (Math.random() * 4294967295) >>> 0;
+    // Сид фиксируется только для воспроизводимых прогонов (тесты, отладка):
+    // в обычной игре каждая смена должна быть новой.
+    const seed = fixedSeed == null ? (Math.random() * 4294967295) >>> 0 : (fixedSeed >>> 0);
     S.mode = 'local';
     S.youId = 'me';
     ui.localId = 'me';
@@ -760,7 +762,12 @@
       view.tasksDone = M.countTasksDone(match);
       view.tasksTotal = M.countTasksTotal(match);
       view.lightsOut = M.isLightsOut(match);
-      view.sabotage = { active: match.sabotage.active, timer: match.sabotage.timer, fixed: match.sabotage.fixed };
+      view.sabotage = {
+        active: match.sabotage.active,
+        timer: match.sabotage.timer,
+        fixed: match.sabotage.fixed,
+        doors: (match.sabotage.doors || []).slice(),
+      };
       const me = M.getLocal(match);
       for (const p of match.players) {
         const dead = !p.alive;
