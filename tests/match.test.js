@@ -310,6 +310,24 @@ test('tryMove скользит по одной оси и не затаскива
   assert.strictEqual(body.y, found.y, 'заблокированная ось не применяется');
 });
 
+test('tryMove: нулевое смещение по одной оси не возвращает true без движения', () => {
+  const r = VP.data.BALANCE.playerRadius;
+  // Ставим точку в свободной клетке оранжереи.
+  const room = VP.ship.rooms.find((rr) => rr.id === 'cafeteria');
+  let x = room.x + 40, y = room.y + 40;
+  while (!VP.ship.isFree(x, y, r)) { x += 4; if (x > room.x + room.w - 40) { x = room.x + 40; y += 4; } }
+  assert.ok(VP.ship.isFree(x, y, r), 'точка должна быть свободна');
+  const body = { x, y };
+  // Пытаемся двигаться вправо на огромное расстояние (стена впереди).
+  const huge = 9999;
+  const ret = M.tryMove(body, huge, 0, r);
+  // С флагом dx≠0: движение заблокировано — должно вернуться false.
+  assert.strictEqual(ret, false, 'заблокированное движение с dy=0 не должно возвращать true');
+  // Тело не должно сдвинуться (микроскольжение максимум 0.5).
+  assert.ok(Math.abs(body.x - x) <= 1, 'тело не должно сдвинуться далеко');
+  assert.strictEqual(body.y, y, 'ось Y не должна двигаться при dy=0');
+});
+
 test('голос нельзя отдать за себя или мёртвого', () => {
   const m = M.createMatch({ seed: 28, bots: 4, impostors: 1 });
   M.startMeeting(m, { kind: 'emergency', starterId: null });

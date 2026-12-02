@@ -236,12 +236,15 @@
   function tryMove(body, dx, dy, radius) {
     let nx = body.x + dx, ny = body.y + dy;
     if (ship.isFree(nx, ny, radius)) { body.x = nx; body.y = ny; return true; }
-    if (ship.isFree(body.x + dx, body.y, radius)) { body.x += dx; return true; }
-    if (ship.isFree(body.x, body.y + dy, radius)) { body.y += dy; return true; }
+    // Проверяем оси по отдельности, но только если смещение по ней ненулевое —
+    // иначе «нулевая» ось всегда свободна (тело уже там) и возвращает true без движения.
+    if (dx !== 0 && ship.isFree(body.x + dx, body.y, radius)) { body.x += dx; return true; }
+    if (dy !== 0 && ship.isFree(body.x, body.y + dy, radius)) { body.y += dy; return true; }
     // Микроскольжение вдоль стен, чтобы не залипать на углах.
-    const sx = Math.sign(dx) * 0.5, sy = Math.sign(dy) * 0.5;
-    if (ship.isFree(body.x + sx, body.y, radius)) { body.x += sx; }
-    if (ship.isFree(body.x, body.y + sy, radius)) { body.y += sy; }
+    const sx = dx !== 0 ? Math.sign(dx) * 0.5 : 0;
+    const sy = dy !== 0 ? Math.sign(dy) * 0.5 : 0;
+    if (sx !== 0 && ship.isFree(body.x + sx, body.y, radius)) { body.x += sx; }
+    if (sy !== 0 && ship.isFree(body.x, body.y + sy, radius)) { body.y += sy; }
     return false;
   }
 

@@ -872,8 +872,8 @@
     if (!g) return;
     const R = B.playerRadius;
     if (ship.isFree(g.x + dx, g.y + dy, R)) { g.x += dx; g.y += dy; return; }
-    if (ship.isFree(g.x + dx, g.y, R)) { g.x += dx; return; }
-    if (ship.isFree(g.x, g.y + dy, R)) { g.y += dy; }
+    if (dx !== 0 && ship.isFree(g.x + dx, g.y, R)) { g.x += dx; return; }
+    if (dy !== 0 && ship.isFree(g.x, g.y + dy, R)) { g.y += dy; }
   }
 
   /* =========================================================
