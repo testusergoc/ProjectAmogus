@@ -101,7 +101,6 @@ class WsConnection extends EventEmitter {
       default:
         break;
     }
-    if (f.opcode === 0x1 || f.opcode === 0x2) { /* handled */ }
   }
 
   _dispatchMessage(payload, opcode) {
