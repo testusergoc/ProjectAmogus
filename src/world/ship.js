@@ -139,7 +139,7 @@
   /* Точки починки саботажа. */
   const SABOTAGE_POINTS = {
     lights: { x: 290, y: 770, room: 'electrical' },
-    comms: { x: 880, y: 620, room: 'admin' },
+    comms: { x: 1360, y: 330, room: 'navigation' },
     o2: [
       { id: 'o2-a', x: 1000, y: 560, room: 'admin' },
       { id: 'o2-b', x: 400, y: 600, room: 'medbay' },
