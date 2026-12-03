@@ -102,3 +102,20 @@ test('Orbital UI: клавиша R начинает новую смену и н�
   assert.notStrictEqual(w.OD_debug.game.seed, first, 'seed сменился');
   assert.strictEqual(doc.getElementById('hudLives').textContent, '3');
 });
+
+test('Orbital UI: последний док показывает победу, затем новая смена', { skip: SKIP }, (t) => {
+  const { doc, w } = boot(t);
+  doc.getElementById('startBtn').click();
+  const g = w.OD_debug.game;
+  g.level = g.levels;
+  g.status = 'docked';
+  g.lastEvent = { status: 'docked', points: 700 };
+  w.OD_debug.onLevelEnd();
+  doc.getElementById('bannerBtn').click();
+  assert.strictEqual(g.status, 'won', 'пятый док закрывает кольцо');
+  assert.strictEqual(doc.getElementById('banner').hidden, false, 'баннер победы виден');
+  assert.match(doc.getElementById('bannerTitle').textContent, /ВСЕ ДОКИ/);
+  doc.getElementById('bannerBtn').click();
+  assert.strictEqual(doc.getElementById('hudLevel').textContent, '1 / 5', 'новая смена');
+  assert.strictEqual(doc.getElementById('hudLives').textContent, '3');
+});
