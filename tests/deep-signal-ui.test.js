@@ -48,3 +48,16 @@ test('Deep Signal UI: кнопка захвата не падает и меня�
   const log = doc.getElementById('log');
   assert.ok(log.textContent.length > 0, 'в логе есть реакция на захват');
 });
+
+
+test('Deep Signal UI: стрелки настраивают несущую, R до старта не открывает смену', { skip: SKIP }, (t) => {
+  const { w, doc } = boot(t);
+  w.dispatchEvent(new w.KeyboardEvent('keydown', { code: 'KeyR', bubbles: true }));
+  assert.strictEqual(doc.getElementById('shell').hidden, true, 'R не обходит стартовый экран');
+  doc.getElementById('startBtn').click();
+  const before = Number(doc.getElementById('freqBig').textContent);
+  w.dispatchEvent(new w.KeyboardEvent('keydown', { code: 'ArrowRight', bubbles: true }));
+  const after = Number(doc.getElementById('freqBig').textContent);
+  assert.ok(after > before, 'частота выросла');
+  assert.strictEqual(Math.round((after - before) * 10) / 10, 1);
+});
