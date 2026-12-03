@@ -20,6 +20,7 @@ require(path.join(SRC, 'game', 'minigames.js'));
 require(path.join(SRC, 'game', 'match.js'));
 require(path.join(SRC, 'game', 'serialize.js'));
 require(path.join(SRC, 'game', 'rank.js'));
+require(path.join(SRC, 'game', 'replay.js'));
 
 const VP = globalThis.VP;
 const M = VP.match;
@@ -34,6 +35,8 @@ const MAX_ACTIONS_PER_WINDOW = 20;
 /** Сколько сервер держит место игрока после обрыва связи. */
 const RESUME_GRACE_MS = 30000;
 const AUDIT_HISTORY = 50;
+/** Лимит реплея в одном сообщении: больше не отправляем, чтобы не забить сокет. */
+const MAX_REPLAY_KB = 900;
 const AUDIT_KICK_SCORE = 100;
 const AUDIT_WEIGHTS = { rateLimit: 5, badAction: 2, badInput: 1, reject: 1 };
 const auditTotals = { violations: 0, kicked: 0, byKind: {} };
@@ -453,6 +456,8 @@ function startRoom(room) {
   }
   match.stats.tasksTotal = M.countTasksTotal(match);
   match.humanIds = room.clients.map((c) => c.id);
+  // Сервер пишет реплей авторитетно: у клиентов полного кадра нет.
+  room.replay = VP.replay.createRecorder(match);
   for (const c of room.clients) c.actionTimes = [];
   room.match = match;
   room.state = 'playing';
@@ -527,7 +532,10 @@ function tickRoom(room, now) {
   // SIGSTOP) честно сдвигает часы матча, чтобы таймеры шли по реальному
   // времени, а не по счётчику кадров.
   const steps = Math.max(1, plan.steps);
-  for (let i = 0; i < steps; i++) M.tick(match, M.DT, inputs);
+  for (let i = 0; i < steps; i++) {
+    M.tick(match, M.DT, inputs);
+    if (room.replay) VP.replay.record(room.replay, match);
+  }
   if (plan.lagSeconds > MAX_LAG_SECONDS) {
     const lost = plan.lagSeconds - steps * M.DT;
     match.time += lost;
@@ -680,7 +688,15 @@ function handleEvent(room, match, ev, out) {
         const st = VP.rank.statsFromMatch(match, p.id);
         if (st) rank[p.id] = st;
       }
-      out.push({ type: 'gameOver', toAll: true, winner: ev.winner, reason: ev.reason, rank });
+      // Реплей: только для людей этой комнаты и только если он уложился в лимит.
+      let replay = null;
+      // room может быть null: handleEvent вызывают и без комнаты (тесты, отладка).
+      if (room && room.replay) {
+        VP.replay.finish(room.replay, match);
+        if (VP.replay.sizeKb(room.replay) <= MAX_REPLAY_KB) replay = room.replay;
+        room.replay = null;
+      }
+      out.push({ type: 'gameOver', toAll: true, winner: ev.winner, reason: ev.reason, rank, replay });
       break;
     }
     case 'disconnect':
@@ -693,6 +709,7 @@ function handleEvent(room, match, ev, out) {
 
 function stopRoom(room) {
   if (room.tickHandle) { clearInterval(room.tickHandle); room.tickHandle = null; }
+  room.replay = null;
   room.match = null;
   room.state = 'lobby';
 }

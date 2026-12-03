@@ -132,8 +132,29 @@
     <div class="end-stats" id="endStats"></div>
     <div class="end-actions">
       <button class="primary" id="btnAgain">Играть снова</button>
+      <button class="ghost" id="btnReplay">Смотреть реплей</button>
       <button class="ghost" id="btnToMenu">В меню</button>
     </div>
+  </div>
+</div>
+
+<!-- ===== РЕПЛЕЙ МАТЧА ===== -->
+<div id="replayScreen" class="screen hidden">
+  <canvas id="replayCanvas"></canvas>
+  <div class="replay-hud">
+    <div class="replay-title">
+      <span class="replay-kicker">РЕПЛЕЙ</span>
+      <span class="replay-meta" id="replayMeta">—</span>
+    </div>
+    <div class="replay-controls">
+      <button class="ghost sm" id="btnReplayPlay">⏸ ПАУЗА</button>
+      <button class="ghost sm" id="btnReplaySpeed">x1</button>
+      <button class="ghost sm" id="btnReplayReveal">РОЛИ</button>
+      <button class="ghost sm" id="btnReplayExit">ВЫЙТИ</button>
+    </div>
+    <input type="range" id="replaySeek" class="replay-seek" min="0" max="1000" value="0" />
+    <div class="replay-time"><span id="replayNow">0:00</span><span id="replayTotal">0:00</span></div>
+    <div class="replay-squad" id="replaySquad"></div>
   </div>
 </div>
 
@@ -316,6 +337,7 @@
 <script src="/src/game/match.js"></script>
 <script src="/src/game/serialize.js"></script>
 <script src="/src/game/rank.js"></script>
+<script src="/src/game/replay.js"></script>
 <script src="/js/net.js"></script>
 <script src="/js/audio.js"></script>
 <script src="/js/input.js"></script>

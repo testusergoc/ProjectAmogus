@@ -56,6 +56,9 @@
     resumeToken: null,
     reconnecting: false,
     profile: null,       // прогресс игрока (ранги, скины) — см. VP.rank
+    recorder: null,      // запись текущего матча (кадры для реплея)
+    lastReplay: null,    // последний завершённый реплей
+    replay: null,        // состояние проигрывателя: {rec, t, playing, speed, reveal}
   };
 
   const renderer = new VP.render.Renderer(document.getElementById('game'));
@@ -140,6 +143,23 @@
       saveProfile();
       ui.setSkin(id);
     },
+    onReplay: () => openReplay(),
+    onReplayToggle: () => { if (S.replay) { S.replay.playing = !S.replay.playing; refreshReplayHud(); } },
+    onReplaySpeed: () => {
+      if (!S.replay) return;
+      const steps = [1, 2, 4, 0.5];
+      const i = steps.indexOf(S.replay.speed);
+      S.replay.speed = steps[(i + 1) % steps.length];
+      refreshReplayHud();
+    },
+    onReplayReveal: () => { if (S.replay) { S.replay.reveal = !S.replay.reveal; refreshReplayHud(); } },
+    onReplayExit: () => closeReplay(),
+    onReplaySeek: (pct) => {
+      if (!S.replay || !S.replay.rec) return;
+      const dur = replayDuration(S.replay.rec);
+      S.replay.t = Math.max(0, Math.min(dur, pct * dur));
+      refreshReplayHud();
+    },
     onToMenu: () => {
       S.mode = null;
       S.gameActive = false;
@@ -161,6 +181,9 @@
     ui.setProfile(S.myName, S.myColorId);
     ui.setSkin(S.profile.skin);
     refreshRank();
+    // Реплей из прошлой сессии не читаем в память целиком: только проверяем,
+    // что он есть и валиден, иначе каждое открытие меню парсит сотни килобайт.
+    S.lastReplay = null;
   }
   function saveProfile() {
     if (S.profile) {
@@ -246,6 +269,8 @@
     me.hex = col.hex; me.hexDark = col.dark; me.hexLight = col.light;
     S.match = match;
     S.snap = null;
+    // Новая смена — новая запись. Прошлый реплей остаётся в localStorage.
+    S.recorder = VP.replay.createRecorder(match);
     S.isImpostor = me.isImpostor;
     S.myTasks = me.tasks.map((t) => ({ ...t }));
     ui.roleSkipped = false;
@@ -637,6 +662,15 @@
           break;
         }
         case 'gameOver': {
+          // Сервер прислал авторитетную запись матча — чистим её как любые
+          // внешние данные (это тот же формат, что и локальный реплей).
+          if (ev.replay) {
+            const rec = VP.replay.sanitizeReplay(ev.replay);
+            if (rec && rec.frames.length > 1) {
+              S.lastReplay = rec;
+              saveReplay(rec);
+            }
+          }
           showEnd(S.reveal ? Object.assign({}, ev, { reveal: S.reveal }) : ev);
           break;
         }
@@ -734,11 +768,130 @@
   }
 
   /* =========================================================
+   *  Реплеи
+   * ========================================================= */
+  const REPLAY_KEY = 'vp_replay';
+  const REPLAY_LIMIT_KB = 900; // localStorage обычно 5 МБ на домен
+
+  function replayDuration(rec) { return VP.replay.duration(rec); }
+
+  /**
+   * Закрывает запись матча и кладёт её в последний реплей. Вызывается из
+   * любого пути показа итогов: экран может прийти и событием, и по
+   * снапшоту после обрыва — запись всё равно должна быть завершена.
+   */
+  function finalizeReplay() {
+    if (!S.recorder) return null;
+    const match = S.match;
+    const rec = match ? VP.replay.finish(S.recorder, match) : null;
+    S.recorder = null;
+    if (rec && rec.frames.length > 1) {
+      S.lastReplay = rec;
+      saveReplay(rec);
+      return rec;
+    }
+    return null;
+  }
+
+  function fmtClock(sec) {
+    const s = Math.max(0, Math.round(sec || 0));
+    return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+  }
+
+  /** Сохраняет реплей в localStorage: последний матч переживает перезагрузку. */
+  function saveReplay(rec) {
+    if (!rec) return false;
+    if (VP.replay.sizeKb(rec) > REPLAY_LIMIT_KB) return false;
+    try {
+      localStorage.setItem(REPLAY_KEY, JSON.stringify(rec));
+      return true;
+    } catch (e) { return false; }
+  }
+
+  /** Читает реплей из localStorage и чистит его: данные недоверенные. */
+  function loadReplay() {
+    try {
+      const raw = localStorage.getItem(REPLAY_KEY);
+      if (!raw) return null;
+      return VP.replay.sanitizeReplay(JSON.parse(raw));
+    } catch (e) { return null; }
+  }
+
+  /** Открывает экран реплея с последним матчем. */
+  function openReplay() {
+    const rec = S.lastReplay || loadReplay();
+    if (!rec) { ui.toast('Реплей ещё не записан', 'warn', 1800); return; }
+    // После конца матча роли раскрыты, и кнопка «РОЛИ» их прячет.
+    S.replay = { rec, t: 0, playing: true, speed: 1, reveal: !!rec.result };
+    ui.showScreen('replay');
+    ui.setReplayAvailable(false);
+    S.lastFrame = performance.now();
+    refreshReplayHud();
+    startLoop();
+  }
+
+  function closeReplay() {
+    S.replay = null;
+    ui.showScreen('end');
+    ui.setReplayAvailable(!!(S.lastReplay || loadReplay()));
+  }
+
+  /** Обновляет панель управления реплеем. */
+  function refreshReplayHud() {
+    const st = S.replay;
+    if (!st || !st.rec) return;
+    const dur = replayDuration(st.rec);
+    const pct = dur > 0 ? st.t / dur : 0;
+    const frameIdx = VP.replay.indexAt(st.rec.frames, st.t);
+    const frame = st.rec.frames[frameIdx] || null;
+    const players = st.rec.players.map((p, i) => ({
+      id: p.id, name: p.name, isImpostor: p.isImpostor,
+      alive: frame ? !!(frame.al & (1 << i)) : true,
+    }));
+    ui.updateReplay({
+      meta: VP.replay.describe(st.rec) + (st.rec.result ? ' · ' + (st.rec.result.winner === 'crew' ? 'победа экипажа' : 'победа саботажников') : ''),
+      playing: st.playing,
+      speed: st.speed,
+      reveal: st.reveal,
+      pct,
+      now: fmtClock(st.t),
+      total: fmtClock(dur),
+      players,
+    });
+  }
+
+  /** Один кадр проигрывателя: время, вид, рендер. */
+  function tickReplay(dt) {
+    const st = S.replay;
+    if (!st || !st.rec) return;
+    const dur = replayDuration(st.rec);
+    if (st.playing) {
+      st.t += dt * st.speed;
+      if (st.t >= dur) {
+        st.t = dur;
+        st.playing = false;
+      }
+    }
+    const view = VP.replay.viewAt(st.rec, st.t, { reveal: st.reveal });
+    // Камера ведёт за центром живых, чтобы действие не уезжало за экран.
+    const alive = view.players.filter((p) => p.alive);
+    if (alive.length) {
+      let sx = 0, sy = 0;
+      for (const p of alive) { sx += p.x; sy += p.y; }
+      renderer.follow(sx / alive.length, sy / alive.length, dt);
+    }
+    renderer.render(view);
+    refreshReplayHud();
+  }
+
+  /* =========================================================
    *  Итоги
    * ========================================================= */
   function showEndLocal(match, ev) {
     if (ui.endShownReal) return;
     ui.endShownReal = true;
+    // Итог закрывает запись: финальный кадр + результат матча.
+    finalizeReplay();
     const me = M.getPlayer(match, 'me');
     const win = ev.winner === 'crew' ? !S.isImpostor : S.isImpostor;
     const titles = {
@@ -779,12 +932,16 @@
       },
       canAgain: true,
     });
+    ui.setReplayAvailable(!!S.lastReplay);
     if (win) VP.audio.play('win'); else VP.audio.play('lose');
   }
 
   function showEnd(ev) {
     if (ui.endShownReal) return;
     ui.endShownReal = true;
+    // Если итог пришёл по «сетевому» пути, а матч локальный —
+    // запись всё равно надо закрыть, иначе реплей останется без финала.
+    finalizeReplay();
     const win = ev.winner === 'crew' ? !S.isImpostor : S.isImpostor;
     const titles = {
       tasks: 'Все задания выполнены',
@@ -838,6 +995,9 @@
       // остальным сервер всё равно не даст стартовать (startRoom проверяет hostId).
       canAgain: S.mode === 'local' || !!S.isHost,
     });
+    // В онлайне полного кадра матча у клиента нет (только снапшоты),
+    // поэтому кнопка «Смотреть реплей» показывает последний локальный матч.
+    ui.setReplayAvailable(!!(S.lastReplay || loadReplay()));
     if (win) VP.audio.play('win'); else VP.audio.play('lose');
   }
 
@@ -978,6 +1138,11 @@
     const dt = Math.min(0.05, Math.max(0.0001, (now - S.lastFrame) / 1000));
     S.lastFrame = now;
     const uiActive = ui.screen === 'game';
+    if (ui.screen === 'replay' && S.replay) {
+      tickReplay(dt);
+      requestAnimationFrame(frame);
+      return;
+    }
     if (S.mode === 'local' && S.match) {
       localTick(dt);
     }
@@ -1055,6 +1220,9 @@
       inputs['me'] = { mx: v.mx, my: v.my };
     }
     M.tick(match, dt, inputs);
+    // Запись реплея идёт сразу после тика: кадр отражает то состояние,
+    // которое игрок только что увидел.
+    if (S.recorder) VP.replay.record(S.recorder, match);
     processMatchEvents(match, true);
     // Показ собрания
     if (match.state === M.STATE.MEETING && match.meeting) {
@@ -1562,6 +1730,7 @@
   VP.game = {
     get state() { return S; },
     refreshRank, awardMatch, rankForServer,
+    openReplay, closeReplay, tickReplay, refreshReplayHud, saveReplay, loadReplay,
     // Для тестов: перечитать профиль из localStorage, как при старте.
     loadProfileForTest: () => loadProfile(),
     startLocal, localAction, handleHudAction, buildView, computeCanDo, openTaskByPoint,

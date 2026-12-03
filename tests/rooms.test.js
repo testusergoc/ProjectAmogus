@@ -898,3 +898,56 @@ test('сторож в онлайне: снапшот с камерой уход�
   assert.strictEqual(other.players.find((p) => p.id === watch.id).role, 'unknown', 'сторож скрыт');
   assert.strictEqual(other.players.find((p) => p.id === watch.id).watchCharge, null, 'заряд скрыт');
 });
+
+/* ============================================================
+ *  Реплеи в онлайне (issue #103).
+ * ============================================================ */
+
+test('реплей: сервер пишет кадры матча и присылает запись в gameOver', () => {
+  const client = fakeClient('u1', 'Хост');
+  const room = makeRoom([client]);
+  client.room = room;
+  T.startRoom(room);
+  if (room.tickHandle) clearInterval(room.tickHandle);
+  const match = room.match;
+  assert.ok(room.replay, 'запись создана на старте');
+
+  const framesBefore = room.replay.frames.length;
+  for (let i = 0; i < 30; i++) T.tickRoom(room);
+  assert.ok(room.replay.frames.length > framesBefore, 'кадры пишутся по ходу матча');
+
+  const out = [];
+  globalThis.VP.match.endGame(match, 'crew', 'tasks');
+  T.handleEvent(room, match, { type: 'gameOver', winner: 'crew', reason: 'tasks' }, out);
+  const over = out.find((m) => m.type === 'gameOver');
+  assert.ok(over.replay, 'реплей пришёл в событии');
+  assert.ok(over.replay.frames.length > 1, 'в записи есть кадры');
+  assert.strictEqual(over.replay.result.winner, 'crew', 'итог записан');
+  assert.strictEqual(room.replay, null, 'после отправки запись освобождена');
+});
+
+test('реплей: серверная запись проходит клиентскую валидацию', () => {
+  const client = fakeClient('u1', 'Хост');
+  const room = makeRoom([client]);
+  client.room = room;
+  T.startRoom(room);
+  if (room.tickHandle) clearInterval(room.tickHandle);
+  const match = room.match;
+  for (let i = 0; i < 20; i++) T.tickRoom(room);
+  const out = [];
+  T.handleEvent(room, match, { type: 'gameOver', winner: 'impostor', reason: 'wiped' }, out);
+  const over = out.find((m) => m.type === 'gameOver');
+  const clean = globalThis.VP.replay.sanitizeReplay(over.replay);
+  assert.ok(clean, 'sanitizeReplay принимает серверный реплей');
+  assert.strictEqual(clean.players.length, match.players.length);
+  const view = globalThis.VP.replay.viewAt(clean, 0);
+  assert.strictEqual(view.players.length, match.players.length, 'вид собирается');
+});
+
+test('реплей: комната без матча не падает на gameOver', () => {
+  const match = globalThis.VP.match.createMatch({ seed: 7, bots: 3, impostors: 1 });
+  const out = [];
+  assert.doesNotThrow(() => T.handleEvent(null, match, { type: 'gameOver', winner: 'crew', reason: 'tasks' }, out));
+  const over = out.find((m) => m.type === 'gameOver');
+  assert.strictEqual(over.replay, null, 'без комнаты реплея нет');
+});

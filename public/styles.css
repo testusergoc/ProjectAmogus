@@ -649,3 +649,25 @@ kbd {
   background: rgba(106,216,255,0.12); color: #cfe9f6;
 }
 .watch-chip.empty { background: none; color: var(--text-faint); }
+
+/* ============ РЕПЛЕЙ ============ */
+#replayScreen { position: fixed; inset: 0; background: #05090e; }
+#replayCanvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.replay-hud {
+  position: absolute; left: 0; right: 0; bottom: 0; padding: 14px 18px 18px;
+  background: linear-gradient(0deg, rgba(4,10,16,0.95), rgba(4,10,16,0.0));
+  font-family: var(--mono);
+}
+.replay-title { display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px; }
+.replay-kicker { font-size: 10px; letter-spacing: 0.22em; color: #5fd6c6; }
+.replay-meta { font-size: 10.5px; color: var(--text-faint); }
+.replay-controls { display: flex; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
+.replay-seek { width: 100%; accent-color: #5fd6c6; }
+.replay-time { display: flex; justify-content: space-between; font-size: 10px; color: var(--text-faint); margin-top: 2px; }
+.replay-squad { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.replay-chip {
+  font-size: 9.5px; padding: 2px 7px; border-radius: 6px;
+  background: rgba(255,255,255,0.06); color: #cfe3f2;
+}
+.replay-chip.dead { opacity: 0.35; text-decoration: line-through; }
+.replay-chip .imp { color: #ff8595; }
