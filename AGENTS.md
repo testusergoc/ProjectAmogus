@@ -2,23 +2,24 @@
 
 ## Что в репозитории
 
-Три независимых проекта без npm-зависимостей:
+Четыре независимых проекта без npm-зависимостей:
 
 - **VOID PROTOCOL** — Among Us-подобная игра: `src/`, `public/`, `server/`, `tools/forge*`.
 - **AMOGUS: Cosmic Protocol** — отдельный Canvas-шутер: `index.html`, `style.css`, `game.js`.
 - **DEEP SIGNAL // ECHO-9** — одиночная игра про настройку сигналов: `deep-signal/` (ядро `core.js`, клиент `game.js`).
+- **ORBITAL DRIFT // HELIOS RING** — гравитационный слалом со стыковкой: `orbital-drift/` (ядро `core.js`, клиент `game.js`).
 
 ## Команды
 
 ```bash
-node --test tests/*.test.js          # полный набор тестов (включая deep-signal)
+node --test tests/*.test.js          # полный набор тестов (включая deep-signal и orbital-drift)
 PORT=8080 node server/index.js       # VOID PROTOCOL → http://localhost:8080
 node tools/forge-web.js              # панель ИИ-фабрики → http://localhost:8090
 node tools/forgeforge.js "задача"    # CLI-конвейер агентов
 node tools/forgeforge.js --providers # доступные LLM-провайдеры
 ```
 
-Синтаксис всех модулей: `node --check <file>` (в CI проверяются `src public/js server tools tests deep-signal`).
+Синтаксис всех модулей: `node --check <file>` (в CI проверяются `src public/js server tools tests deep-signal orbital-drift`).
 
 ## Архитектура VOID PROTOCOL
 

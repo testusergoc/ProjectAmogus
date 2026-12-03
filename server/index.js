@@ -15,6 +15,7 @@ const ROOT = path.join(__dirname, '..');
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const SRC_DIR = path.join(ROOT, 'src');
 const SIGNAL_DIR = path.join(ROOT, 'deep-signal');
+const ORBITAL_DIR = path.join(ROOT, 'orbital-drift');
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -85,6 +86,16 @@ const server = http.createServer((req, res) => {
     let sub = pathname.slice('/deep-signal'.length) || '/index.html';
     if (sub === '/') sub = '/index.html';
     const f = safeJoin(SIGNAL_DIR, sub);
+    if (!f) { res.writeHead(403); res.end(); return; }
+    serveFile(res, f, req);
+    return;
+  }
+
+  // Второй самостоятельный проект — гравитационный слалом.
+  if (pathname === '/orbital-drift' || pathname.startsWith('/orbital-drift/')) {
+    let sub = pathname.slice('/orbital-drift'.length) || '/index.html';
+    if (sub === '/') sub = '/index.html';
+    const f = safeJoin(ORBITAL_DIR, sub);
     if (!f) { res.writeHead(403); res.end(); return; }
     serveFile(res, f, req);
     return;

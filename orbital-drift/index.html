@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ORBITAL DRIFT // HELIOS RING</title>
+  <link rel="stylesheet" href="style.css?v=1">
+</head>
+<body>
+  <div class="grain" aria-hidden="true"></div>
+
+  <div class="intro" id="intro">
+    <div class="intro-card">
+      <div class="intro-meta"><span>КОНТРОЛЬ ПОЛЁТА</span><span>СЕАНС 12 / КОЛЬЦО ГЕЛИОС</span></div>
+      <p class="intro-kicker">ТЕЛЕМЕТРИЯ / ЗОНД «КЛИПЕР-4»</p>
+      <h1>ОРБИТАЛЬНЫЙ<br><em>ДРЕЙФ</em></h1>
+      <p class="intro-copy">Пять доков на обратной стороне кольца. Гравитация тянет, топливо кончается, а скорость на стыковке должна быть ниже порога. Тяга — к курсору.</p>
+      <ul class="intro-list">
+        <li><b>1</b> Держите клавишу или палец — тянет к курсору</li>
+        <li><b>2</b> Голубая пунктирная линия — прогноз траектории</li>
+        <li><b>3</b> Мягкая стыковка: подходите медленно</li>
+      </ul>
+      <button class="primary" id="startBtn"><span>ЗАПУСТИТЬ ЗОНД</span><b>→</b></button>
+      <div class="intro-foot"><span>WASD / МЫШЬ</span><span>R — СБРОС</span><span>SPACE — ПАУЗА</span></div>
+    </div>
+  </div>
+
+  <main class="shell" id="shell" hidden>
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-sigil">◎</span>
+        <div>
+          <h1>ORBITAL<span>//</span>DRIFT</h1>
+          <p>КОЛЬЦО ГЕЛИОС · КОНТРОЛЬ ПОЛЁТА</p>
+        </div>
+      </div>
+      <div class="telemetry">
+        <span class="stat"><i>ДОК</i><b id="hudLevel">1 / 5</b></span>
+        <span class="stat"><i>ЖИЗНИ</i><b id="hudLives">3</b></span>
+        <span class="stat"><i>ОЧКИ</i><b id="hudScore">0</b></span>
+        <span class="stat"><i>РЕКОРД</i><b id="hudBest">0</b></span>
+      </div>
+    </header>
+
+    <section class="stage">
+      <canvas id="space" width="900" height="620" aria-label="Орбитальная карта"></canvas>
+
+      <div class="overlay-hud">
+        <div class="gauge">
+          <div class="gauge-row"><span>ТОПЛИВО</span><b id="hudFuel">100%</b></div>
+          <div class="bar"><i id="fuelFill"></i></div>
+          <div class="gauge-row"><span>ВРЕМЯ</span><b id="hudTime">0:42</b></div>
+          <div class="bar thin"><i id="timeFill"></i></div>
+        </div>
+        <div class="readout">
+          <div class="readout-row"><i>СКОРОСТЬ</i><b id="hudSpeed">0</b></div>
+          <div class="readout-row"><i>ДО ДОКА</i><b id="hudDist">0</b></div>
+          <div class="hint" id="hudHint">Тяга — к курсору</div>
+        </div>
+      </div>
+
+      <div class="banner" id="banner" hidden>
+        <h2 id="bannerTitle">СТЫКОВКА</h2>
+        <p id="bannerText">—</p>
+        <button class="primary sm" id="bannerBtn">ДАЛЬШЕ</button>
+      </div>
+
+      <div class="log" id="log" aria-live="polite"></div>
+    </section>
+
+    <footer class="footbar">
+      <span>ФИЗИКА 120 ГЦ · ДЕТЕРМИНИРОВАННЫЙ SEED</span>
+      <span id="connState">ТЕЛЕМЕТРИЯ В НОРМЕ</span>
+      <button class="ghost sm" id="resetBtn">НОВАЯ СМЕНА</button>
+    </footer>
+  </main>
+
+  <script src="core.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>
