@@ -410,7 +410,9 @@
   function roleOf(player) {
     if (!player) return 'crew';
     if (player.isImpostor) return 'impostor';
-    return player.role === 'engineer' ? 'engineer' : 'crew';
+    if (player.role === 'engineer') return 'engineer';
+    if (player.role === 'watch') return 'watch';
+    return 'crew';
   }
 
   function onGameStart(m) {
@@ -442,7 +444,7 @@
     const partners = S.isImpostor ? (m.impostors || []) : [];
     // Роль берём из снапшота: инженер — не тайная роль и приходит всем.
     const mine = (S.snap && (S.snap.players || []).find((p) => p.id === S.youId)) || null;
-    ui.role = S.isImpostor ? 'impostor' : (mine && mine.role) || 'crew';
+    ui.role = S.isImpostor ? 'impostor' : (mine && mine.role === 'watch' ? 'watch' : (mine && mine.role) || 'crew');
     if (m.resumed) {
       // После переподключения роль уже известна: не показываем карточку заново.
       S.reconnecting = false;
@@ -865,6 +867,13 @@
       tasksTotal: 0,
       lightsOut: false,
       commsDown: false,
+      role: 'crew',
+      // Камера сторожа: включена ли, сколько заряда и кого видно.
+      watching: false,
+      watchCharge: 0,
+      watchMax: B.watchChargeMax,
+      watchRoom: null,
+      watchTargets: [],
     };
     if (S.mode === 'local' && S.match) {
       const match = S.match;
@@ -881,6 +890,13 @@
         doors: (match.sabotage.doors || []).slice(),
       };
       const me = M.getLocal(match);
+      if (me) {
+        view.role = me.isImpostor ? 'impostor' : (me.role || 'crew');
+        view.watching = !!me.watching;
+        view.watchCharge = me.watchCharge || 0;
+        view.watchRoom = me.watchRoom || null;
+        view.watchTargets = M.watchTargets(match, me).map((t) => ({ id: t.id }));
+      }
       for (const p of match.players) {
         const dead = !p.alive;
         view.players.push({
@@ -928,6 +944,16 @@
       for (const t of S.myTasks) myTaskPoints[t.uid] = true;
       view.me = view.players.find((p) => p.id === S.youId) || null;
     if (!view.me && view.players.length) view.me = view.players[Math.floor(view.players.length / 2)] || null;
+      if (snap.watch) {
+        // Сервер отдаёт обзор камеры только её владельцу.
+        view.watching = true;
+        view.watchCharge = snap.watch.charge || 0;
+        view.watchRoom = snap.watch.room || null;
+        view.watchTargets = (snap.watch.targets || []).slice();
+      }
+      if (view.me) view.role = view.me.role === 'impostor'
+        ? 'impostor'
+        : (view.me.role === 'engineer' || view.me.role === 'watch' ? view.me.role : 'crew');
       view.tasks = S.myTasks.map((t) => {
         const isDone = t.done;
         return { uid: t.uid, x: t.x, y: t.y, done: isDone, type: t.type, room: t.room, name: t.name, uidRef: t.uid };
@@ -984,6 +1010,7 @@
           ui.setCommsDown(!!view.commsDown);
           if (!view.commsDown) ui.minimap.draw(view, renderer.time);
         }
+        ui.updateWatch(view);
       }
     }
     requestAnimationFrame(frame);
@@ -1183,6 +1210,13 @@
 
   function findContextPoint(me, view) {
     const sab = view.sabotage && view.sabotage.active;
+    // Камера сторожа: включается у поста
+    if (view.role === 'watch') {
+      const c = ship.sabotagePoints.watch;
+      if (Math.hypot(c.x - me.x, c.y - me.y) < 60) {
+        return { type: 'watch', label: view.watching ? 'Выключить камеру' : 'Смотреть в камеру', x: c.x, y: c.y };
+      }
+    }
     // Аварийная кнопка
     const btn = ship.sabotagePoints.emergency;
     if (Math.hypot(btn.x - me.x, btn.y - me.y) < 70) {
@@ -1305,12 +1339,25 @@
           openO2(ctx.pointId);
         } else if (ctx.type === 'reactor') {
           startReactorHold(ctx.index);
+        } else if (ctx.type === 'watch') {
+          handleHudAction('watch');
         }
         break;
       }
       case 'ventNext': {
         if (S.mode === 'online') VP.net.send({ type: 'action', action: { type: 'ventNext' } });
         else localAction({ type: 'ventNext' });
+        break;
+      }
+      case 'watch': {
+        // Камера включается у поста сторожа и работает, пока есть заряд.
+        const on = !(S.watch && S.watch.room);
+        const room = S.watch && S.watch.room ? S.watch.room : (ship.sabotagePoints.watch.room);
+        if (S.mode === 'online') VP.net.send({ type: 'action', action: { type: 'watch', on, room } });
+        else {
+          const res = localAction({ type: 'watch', on, room });
+          if (!res.ok) ui.toast(on ? 'Камера разряжена или роль не ваша' : 'Камера уже выключена', 'warn', 1600);
+        }
         break;
       }
       default: break;

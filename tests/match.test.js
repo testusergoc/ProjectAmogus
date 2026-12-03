@@ -1290,3 +1290,147 @@ test('ранги: матч ботов даёт игроку очки и уров
   assert.strictEqual(res.profile.xp, res.score.total);
   assert.strictEqual(res.profile.wins, stats.won);
 });
+
+/* ============================================================
+ *  Роль «Сторож»: камера наблюдения (issue #102).
+ * ============================================================ */
+
+test('сторож: роль одна, не саботажник и появляется только в большом экипаже', () => {
+  for (let seed = 1; seed <= 10; seed++) {
+    const m = makeMatch({ seed, bots: 7, impostors: 1 });
+    M.beginRound(m);
+    const watches = m.players.filter((p) => p.role === VP.data.ROLE.WATCH);
+    assert.strictEqual(watches.length, 1, 'seed ' + seed + ': ровно один сторож');
+    assert.strictEqual(watches[0].isImpostor, false, 'seed ' + seed + ': сторож не саботажник');
+    assert.deepStrictEqual(m.watchIds, [watches[0].id], 'seed ' + seed + ': id сторожа в матче');
+    assert.strictEqual(watches[0].watchCharge, VP.data.BALANCE.watchChargeMax, 'заряд полный');
+  }
+  // Маленький экипаж играет без сторожа: двум «особым» ролям нужен запас.
+  const small = makeMatch({ seed: 4, bots: 3, impostors: 1 });
+  M.beginRound(small);
+  assert.strictEqual(small.players.filter((p) => p.role === VP.data.ROLE.WATCH).length, 0,
+    'на маленьком экипаже сторожа нет');
+});
+
+test('сторож: камера включается только у поста и только сторожем', () => {
+  const m = makeMatch({ seed: 41, bots: 7, impostors: 1 });
+  M.beginRound(m);
+  m.state = M.STATE.PLAY;
+  const watch = m.players.find((p) => p.role === VP.data.ROLE.WATCH);
+  const crew = m.players.find((p) => p.role === VP.data.ROLE.CREW);
+
+  assert.strictEqual(M.action(m, crew.id, { type: 'watch', on: true }).ok, false,
+    'обычный член экипажа камеру не включает');
+  assert.strictEqual(M.action(m, watch.id, { type: 'watch', on: true, room: 'medbay' }).ok, true,
+    'сторож включает камеру');
+  assert.strictEqual(watch.watching, true);
+  assert.strictEqual(watch.watchRoom, 'medbay', 'выбранная комната сохранена');
+  assert.strictEqual(M.action(m, watch.id, { type: 'watch', on: false }).ok, true, 'выключается');
+  assert.strictEqual(watch.watching, false);
+});
+
+test('сторож: заряд тратится при наблюдении, камера гаснет на нуле и заряжается в покое', () => {
+  const m = makeMatch({ seed: 42, bots: 7, impostors: 1 });
+  M.beginRound(m);
+  m.state = M.STATE.PLAY;
+  for (const p of m.players) p.bot = false; // боты не мешают тикам камеры
+  const watch = m.players.find((p) => p.role === VP.data.ROLE.WATCH);
+
+  M.action(m, watch.id, { type: 'watch', on: true, room: 'cafeteria' });
+  const start = watch.watchCharge;
+  for (let i = 0; i < 60 * 5; i++) M.tick(m, M.DT, {});
+  assert.ok(watch.watchCharge < start, 'заряд тает: ' + watch.watchCharge + ' < ' + start);
+
+  const steps = Math.round((VP.data.BALANCE.watchChargeMax + 2) * 60);
+  for (let i = 0; i < steps && watch.watching; i++) M.tick(m, M.DT, {});
+  assert.strictEqual(watch.watching, false, 'камера погасла на нуле');
+  assert.ok(watch.watchCharge <= 0.001, 'заряд нулевой');
+
+  for (let i = 0; i < 60 * 3; i++) M.tick(m, M.DT, {});
+  assert.ok(watch.watchCharge > 5, 'заряд восстанавливается в покое: ' + watch.watchCharge);
+});
+
+test('сторож: за камерой задания не выполняются и не считаются', () => {
+  const m = makeMatch({ seed: 43, bots: 7, impostors: 1 });
+  M.beginRound(m);
+  m.state = M.STATE.PLAY;
+  const watch = m.players.find((p) => p.role === VP.data.ROLE.WATCH);
+  const task = watch.tasks[0];
+  watch.body.x = task.x; watch.body.y = task.y;
+
+  M.action(m, watch.id, { type: 'watch', on: true });
+  assert.strictEqual(M.action(m, watch.id, { type: 'taskComplete', uid: task.uid }).ok, false,
+    'за камерой терминал не отвечает');
+  assert.strictEqual(task.done, false);
+
+  M.action(m, watch.id, { type: 'watch', on: false });
+  assert.strictEqual(M.action(m, watch.id, { type: 'taskComplete', uid: task.uid }).ok, true,
+    'после выключения задание выполняется');
+});
+
+test('сторож: камера показывает живых в комнате, но не выдаёт роль', () => {
+  const m = makeMatch({ seed: 44, bots: 7, impostors: 1 });
+  M.beginRound(m);
+  m.state = M.STATE.PLAY;
+  const watch = m.players.find((p) => p.role === VP.data.ROLE.WATCH);
+  const others = m.players.filter((p) => p !== watch && p.alive);
+  const room = VP.ship.roomById('medbay');
+  // Половину ставим в медотсек, остальных уводим в трюм.
+  watch.body.x = room.x + 40; watch.body.y = room.y + 40;
+  others.forEach((p, i) => {
+    if (i < 2) { p.body.x = room.x + 60 + i * 10; p.body.y = room.y + 60; }
+    else { p.body.x = 640; p.body.y = 700; }
+  });
+  M.action(m, watch.id, { type: 'watch', on: true, room: 'medbay' });
+
+  const seen = M.watchTargets(m, watch);
+  assert.strictEqual(seen.length, 2, 'в камере только те, кто в комнате');
+  for (const t of seen) {
+    assert.ok('id' in t, 'есть id');
+    assert.ok(!('role' in t) && !('isImpostor' in t), 'роль не утекает в обзор');
+  }
+  assert.deepStrictEqual(M.watchTargets(m, others[0]), [], 'не сторож видит пустоту');
+});
+
+test('сторож: снапшот отдаёт камеру только владельцу, роли скрыты', () => {
+  const m = makeMatch({ seed: 45, bots: 7, impostors: 1 });
+  M.beginRound(m);
+  m.state = M.STATE.PLAY;
+  const watch = m.players.find((p) => p.role === VP.data.ROLE.WATCH);
+  const stranger = m.players.find((p) => !p.isImpostor && p !== watch);
+  const imp = m.players.find((p) => p.isImpostor);
+  M.action(m, watch.id, { type: 'watch', on: true, room: 'cafeteria' });
+
+  const mine = M.serializeFor(m, watch.id);
+  assert.ok(mine.watch, 'владелец видит обзор камеры');
+  assert.strictEqual(mine.watch.room, 'cafeteria');
+  assert.ok(Array.isArray(mine.watch.targets), 'список целей есть');
+  assert.strictEqual(mine.players.find((p) => p.id === watch.id).role, 'watch', 'себя сторож знает');
+
+  const other = M.serializeFor(m, stranger.id);
+  assert.strictEqual(other.watch, null, 'чужим обзор камеры не уходит');
+  assert.strictEqual(other.players.find((p) => p.id === watch.id).role, 'unknown',
+    'сторож скрыт от остальных');
+  assert.strictEqual(other.players.find((p) => p.id === watch.id).watchCharge, null,
+    'заряд камеры не утекает');
+
+  const impView = M.serializeFor(m, imp.id);
+  assert.strictEqual(impView.players.find((p) => p.id === watch.id).role, 'unknown',
+    'саботажник тоже не видит сторожа');
+  // В конце матча роли раскрываются
+  M.endGame(m, 'crew', 'tasks');
+  const final = M.serializeFor(m, stranger.id);
+  assert.strictEqual(final.players.find((p) => p.id === watch.id).role, 'watch',
+    'после конца матча роль видна');
+});
+
+test('сторож: камера гаснет на собрании', () => {
+  const m = makeMatch({ seed: 46, bots: 7, impostors: 1 });
+  M.beginRound(m);
+  m.state = M.STATE.PLAY;
+  const watch = m.players.find((p) => p.role === VP.data.ROLE.WATCH);
+  M.action(m, watch.id, { type: 'watch', on: true });
+  assert.strictEqual(watch.watching, true);
+  M.startMeeting(m, { kind: 'emergency', starterId: watch.id });
+  assert.strictEqual(watch.watching, false, 'на собрании камера выключена');
+});

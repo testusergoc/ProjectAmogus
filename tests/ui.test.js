@@ -771,3 +771,57 @@ test('клиент: NaN в профиле не ломает меню', { skip: !
   assert.match(doc.getElementById('rankFoot').textContent, /0 матчей/, 'нули, а не NaN');
   assert.strictEqual(doc.getElementById('rankXp').textContent.indexOf('NaN'), -1, 'в опыте нет NaN');
 });
+
+/* ============================================================
+ *  Роль «Сторож»: плашка камеры (issue #102).
+ * ============================================================ */
+
+test('клиент: плашка камеры показывает заряд и цели, скрывается без камеры', { skip: !JSDOM && 'jsdom не установлен' }, (t) => {
+  const { window, errors } = bootClient(t);
+  assert.deepStrictEqual(errors, []);
+  const ui = window.VP.game.ui;
+  const doc = window.document;
+  const panel = doc.getElementById('watchPanel');
+  assert.ok(panel, 'узел плашки в разметке есть');
+
+  // Камера выключена — плашки нет.
+  ui.updateWatch({ watching: false });
+  assert.ok(panel.classList.contains('hidden'), 'без камеры плашка скрыта');
+
+  // Камера включена, в комнате двое.
+  ui.updateWatch({
+    watching: true,
+    watchRoom: 'medbay',
+    watchCharge: 12.5,
+    watchMax: 25,
+    watchTargets: [{ id: 'p2' }, { id: 'p3' }],
+    players: [
+      { id: 'p2', name: 'Аня', colorId: 'red' },
+      { id: 'p3', name: 'Борис', colorId: 'blue' },
+    ],
+  });
+  assert.ok(!panel.classList.contains('hidden'), 'плашка видна');
+  assert.strictEqual(doc.getElementById('watchRoom').textContent, 'МЕДОТСЕК', 'название комнаты');
+  assert.strictEqual(doc.getElementById('watchCharge').textContent, '12.5 с', 'остаток заряда');
+  assert.strictEqual(doc.getElementById('watchFill').style.width, '50%', 'половина бака');
+  const chips = [...doc.getElementById('watchTargets').children].map((c) => c.textContent);
+  assert.deepStrictEqual(chips, ['Аня', 'Борис'], 'видно обоих');
+
+  // Пустая комната пишет об этом явно.
+  ui.updateWatch({ watching: true, watchRoom: 'medbay', watchCharge: 3, watchMax: 25, watchTargets: [], players: [] });
+  assert.match(doc.getElementById('watchTargets').textContent, /никого не видно/, 'пустая комната');
+});
+
+test('клиент: метка роли показывает СТОРОЖ и роль не путается с инженером', { skip: !JSDOM && 'jsdom не установлен' }, (t) => {
+  const { window, errors } = bootClient(t);
+  assert.deepStrictEqual(errors, []);
+  const ui = window.VP.game.ui;
+  const doc = window.document;
+  ui.role = 'watch';
+  ui.setRoleTag(false);
+  assert.strictEqual(doc.getElementById('roleTag').textContent, 'СТОРОЖ', 'метка роли');
+  assert.ok(doc.getElementById('roleTag').classList.contains('watch'), 'цвет сторожа');
+  assert.ok(!doc.getElementById('roleTag').classList.contains('engineer'), 'не инженер');
+  ui.setRoleTag(true);
+  assert.strictEqual(doc.getElementById('roleTag').textContent, 'САБОТАЖНИК', 'импостер важнее');
+});

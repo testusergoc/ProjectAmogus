@@ -355,7 +355,10 @@
       if (isImpostor) this.role = 'impostor';
       tag.classList.toggle('impostor', isImpostor);
       tag.classList.toggle('engineer', !isImpostor && this.role === 'engineer');
-      tag.textContent = isImpostor ? 'САБОТАЖНИК' : (this.role === 'engineer' ? 'ИНЖЕНЕР' : 'ЭКИПАЖ');
+      tag.classList.toggle('watch', !isImpostor && this.role === 'watch');
+      tag.textContent = isImpostor
+        ? 'САБОТАЖНИК'
+        : (this.role === 'engineer' ? 'ИНЖЕНЕР' : (this.role === 'watch' ? 'СТОРОЖ' : 'ЭКИПАЖ'));
     }
 
     updateHud(snap, localPlayer, canDo) {
@@ -442,6 +445,39 @@
       const allHidden = inMeeting;
       if (allHidden) $('actionBar').style.display = 'none';
       else $('actionBar').style.display = 'flex';
+    }
+
+    /**
+     * Плашка камеры сторожа. Обновляется из вида каждый кадр, поэтому
+     * не хранит состояние: включена ли камера, сколько заряда, кого видно.
+     */
+    updateWatch(view) {
+      const panel = $('watchPanel');
+      if (!panel) return;
+      const on = !!(view && view.watching);
+      panel.classList.toggle('hidden', !on);
+      if (!on) return;
+      const room = VP.ship.roomById(view.watchRoom);
+      $('watchRoom').textContent = room ? room.name.toUpperCase() : '—';
+      const max = view.watchMax || 1;
+      const left = Math.max(0, view.watchCharge || 0);
+      $('watchCharge').textContent = left.toFixed(1) + ' с';
+      $('watchFill').style.width = Math.round(Math.min(1, left / max) * 100) + '%';
+      const box = $('watchTargets');
+      const targets = (view.watchTargets || [])
+        .map((t) => (view.players || []).find((p) => p.id === t.id))
+        .filter(Boolean);
+      box.innerHTML = '';
+      if (!targets.length) {
+        box.appendChild(el('span', 'watch-chip empty', 'никого не видно'));
+        return;
+      }
+      for (const t of targets) {
+        const chip = el('span', 'watch-chip', escapeHtml(t.name));
+        const c = this.colors.find((x) => x.id === t.colorId);
+        if (c) chip.style.borderLeft = '3px solid ' + c.hex;
+        box.appendChild(chip);
+      }
     }
 
     toast(text, kind, ms) {
