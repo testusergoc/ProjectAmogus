@@ -14,6 +14,7 @@ const PORT = Number(process.env.PORT) || 8080;
 const ROOT = path.join(__dirname, '..');
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const SRC_DIR = path.join(ROOT, 'src');
+const SIGNAL_DIR = path.join(ROOT, 'deep-signal');
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -76,6 +77,16 @@ const server = http.createServer((req, res) => {
   if (pathname === '/api/stats') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify(roomsModule.stats()));
+    return;
+  }
+
+  // Отдельный проект DEEP SIGNAL живёт рядом с основным клиентом.
+  if (pathname === '/deep-signal' || pathname.startsWith('/deep-signal/')) {
+    let sub = pathname.slice('/deep-signal'.length) || '/index.html';
+    if (sub === '/') sub = '/index.html';
+    const f = safeJoin(SIGNAL_DIR, sub);
+    if (!f) { res.writeHead(403); res.end(); return; }
+    serveFile(res, f, req);
     return;
   }
 

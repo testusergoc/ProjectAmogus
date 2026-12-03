@@ -52,6 +52,15 @@ test('HTTP-сервер: статика, API, защита путей', async (t
   assert.strictEqual(js.status, 200);
   assert.ok(js.headers['content-type'].includes('javascript'));
 
+  const signal = await get('/deep-signal/');
+  assert.strictEqual(signal.status, 200);
+  assert.ok(signal.headers['content-type'].includes('text/html'));
+  assert.ok(signal.body.includes('SIGNAL'), 'страница нового проекта отдаётся');
+
+  const signalCore = await get('/deep-signal/core.js');
+  assert.strictEqual(signalCore.status, 200);
+  assert.ok(signalCore.headers['content-type'].includes('javascript'));
+
   const missing = await get('/nope.js');
   assert.strictEqual(missing.status, 404);
 
