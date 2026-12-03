@@ -22,7 +22,7 @@ jobs:
           fail=0
           while IFS= read -r f; do
             node --check "$f" || { echo "::error file=$f::Синтаксическая ошибка"; fail=1; }
-          done < <(find src public/js server tools tests -name '*.js' -type f)
+          done < <(find src public/js server tools tests deep-signal -name '*.js' -type f)
           exit $fail
       - name: jsdom@24 для UI-тестов (только dev, рантайм без зависимостей; 24 — последняя ветка с поддержкой Node 18)
         run: npm i --no-save --no-audit --no-fund jsdom@24
