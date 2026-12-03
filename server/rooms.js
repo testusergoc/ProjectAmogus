@@ -441,6 +441,16 @@ function startRoom(room) {
     eng.role = VP.data.ROLE.ENGINEER;
     match.engineerIds = [eng.id];
   }
+  // Сторож: второй уникальной роли нужен «запас» простых членов экипажа.
+  match.watchIds = [];
+  const watchPool = crewPool.filter((p) => p.role === VP.data.ROLE.CREW);
+  if (crewPool.length >= 4 && watchPool.length >= 2 && !room.settings.noWatch) {
+    const w = watchPool[0];
+    w.role = VP.data.ROLE.WATCH;
+    w.watchCharge = VP.data.BALANCE.watchChargeMax;
+    w.watchRoom = VP.data.BALANCE.watchRoom;
+    match.watchIds = [w.id];
+  }
   match.stats.tasksTotal = M.countTasksTotal(match);
   match.humanIds = room.clients.map((c) => c.id);
   for (const c of room.clients) c.actionTimes = [];
@@ -889,6 +899,15 @@ function handleAction(client, msg) {
         break;
       }
       const res = M.action(match, client.id, act);
+      if (!res.ok) rejectAction(client, act, msg);
+      break;
+    }
+    case 'watch': {
+      // Камеру может включать только сторож; комната — существующая.
+      if (!p.alive || !M.isWatch(p)) { rejectAction(client, act, msg); break; }
+      const roomId = typeof act.room === 'string' ? act.room : null;
+      if (act.on && roomId && !VP.ship.roomById(roomId)) { rejectAction(client, act, msg); break; }
+      const res = M.action(match, client.id, { type: 'watch', on: !!act.on, room: roomId });
       if (!res.ok) rejectAction(client, act, msg);
       break;
     }

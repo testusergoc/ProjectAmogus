@@ -147,6 +147,8 @@
       { id: 'o2-b', x: 400, y: 600, room: 'medbay' },
     ],
     emergency: { x: 335, y: 120, room: 'cafeteria' },
+    // Пост сторожа: камера висит на стене оранжереи рядом с рубкой.
+    watch: { x: 500, y: 250, room: 'cafeteria' },
   };
 
   const SHIP = {

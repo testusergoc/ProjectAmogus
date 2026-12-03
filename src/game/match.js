@@ -71,6 +71,11 @@
       reportReadyAt: 0,
       emergencyUses: B.emergencyButtonUses,
       emergencyReadyAt: 0,
+      // Камера сторожа. У остальных ролей поля просто не используются:
+      // watching — камера включена, watchRoom — за какой комнатой смотрит.
+      watching: false,
+      watchRoom: null,
+      watchCharge: B.watchChargeMax,
       // Раскрытие (для UI и ИИ)
       revealedAt: -999,
       lastSeenAt: {},
@@ -219,6 +224,23 @@
       match.engineerIds = [eng.id];
     } else {
       match.engineerIds = [];
+    }
+    // Сторож — вторая уникальная роль экипажа. Он появляется только когда
+    // в команде достаточно людей (инженер + сторож + хотя бы один «простой»
+    // член экипажа), иначе роли съедают весь экипаж.
+    // Порог выше, чем у инженера: кроме сторожа и инженера в команде должны
+    // остаться хотя бы два «простых» члена экипажа, иначе особые роли
+    // съедают весь экипаж и играть становится некому.
+    const watchPool = crewPool.filter((p) => p.role === VP.data.ROLE.CREW);
+    const wantWatch = crewPool.length >= 4 && watchPool.length >= 2 && !match.settings.noWatch;
+    if (wantWatch) {
+      const w = watchPool[0];
+      w.role = VP.data.ROLE.WATCH;
+      w.watchCharge = B.watchChargeMax;
+      w.watchRoom = B.watchRoom;
+      match.watchIds = [w.id];
+    } else {
+      match.watchIds = [];
     }
     // Саботажник не может быть единственным «боеспособным» — норм, роли уже выданы.
     match.impostorIds = impostors.map((p) => p.id);
@@ -393,6 +415,7 @@
     const crewAlive = aliveCrew(match);
 
     for (const p of match.players) {
+      tickWatch(match, p, dt);
       if (!p.alive) {
         // Мёртвые живых не трогают, но летают призраками и смотрят.
         if (!p.bot && inputsByPlayer[p.id]) movePlayer(match, p, inputsByPlayer[p.id], dt);
@@ -752,6 +775,75 @@
   }
 
   /* =========================================================
+   *  Сторож: камера наблюдения
+   * ========================================================= */
+
+  function isWatch(p) {
+    return !!(p && p.role === VP.data.ROLE.WATCH && !p.isImpostor);
+  }
+
+  /** Может ли игрок смотреть в камеру прямо сейчас. */
+  function canWatch(p) {
+    if (!isWatch(p) || !p.alive) return false;
+    if (p.watching) return true;
+    return (p.watchCharge || 0) > 0.5;
+  }
+
+  /**
+   * Включает/выключает камеру. Пока камера работает, сторож не выполняет
+   * задания — в этом и цена роли: удобно смотреть, но работа стоит.
+   */
+  function setWatching(match, p, on, roomId) {
+    if (!isWatch(p) || !p.alive || match.state !== STATE.PLAY) return false;
+    if (on) {
+      if ((p.watchCharge || 0) <= 0.5) return false;
+      p.watching = true;
+      const room = roomId && ship.roomById(roomId);
+      if (room) p.watchRoom = room.id;
+      if (!p.watchRoom) p.watchRoom = B.watchRoom;
+      pushEvent(match, { type: 'watchOn', playerId: p.id, room: p.watchRoom });
+      return true;
+    }
+    if (!p.watching) return false;
+    p.watching = false;
+    pushEvent(match, { type: 'watchOff', playerId: p.id });
+    return true;
+  }
+
+  /** Заряд камеры: тратится при наблюдении, возвращается в покое. */
+  function tickWatch(match, p, dt) {
+    if (!isWatch(p)) return;
+    const max = B.watchChargeMax;
+    if (p.watching) {
+      p.watchCharge = Math.max(0, (p.watchCharge || 0) - dt);
+      // Батарея села — камера гаснет сама, без «залипшего» наблюдения.
+      if (p.watchCharge <= 0) {
+        p.watching = false;
+        pushEvent(match, { type: 'watchOff', playerId: p.id, empty: true });
+      }
+    } else {
+      p.watchCharge = Math.min(max, (p.watchCharge || 0) + B.watchRegenPerSec * dt);
+    }
+  }
+
+  /**
+   * Что видно в камеру: живые игроки (кроме самого сторожа) в выбранной
+   * комнате. Импостеры не выделяются — камера не выдаёт роли.
+   */
+  function watchTargets(match, p) {
+    if (!p || !p.watching || !p.watchRoom) return [];
+    const room = ship.roomById(p.watchRoom);
+    if (!room) return [];
+    const out = [];
+    for (const q of match.players) {
+      if (q === p || !q.alive) continue;
+      if ((ship.roomAt(q.body.x, q.body.y) || {}).id !== room.id) continue;
+      out.push({ id: q.id, x: q.body.x, y: q.body.y, impostor: !!q.isImpostor });
+    }
+    return out;
+  }
+
+  /* =========================================================
    *  Собрания и голосование
    * ========================================================= */
   function startMeeting(match, info) {
@@ -760,6 +852,9 @@
     for (const p of match.players) {
       if (p.venting) exitVent(match, p);
     }
+    // Камера на собрании выключается: сторож не должен «смотреть» сквозь
+    // встречу и терять заряд впустую.
+    for (const p of match.players) if (p.watching) { p.watching = false; }
     if (match.sabotage.active === 'lights') clearSabotage(match);
     // Очищаем подозрения ботов для честного голоса.
     for (const p of match.players) {
@@ -985,6 +1080,7 @@
       case 'sabotage': return { ok: trySabotage(match, p, act.kind) };
       case 'fixLights': return { ok: fixLights(match, p) };
       case 'fixComms': return { ok: fixComms(match, p) };
+      case 'watch': return { ok: setWatching(match, p, !!act.on, act.room) };
       case 'o2Open': return { ok: enterO2(match, p, act.pointId) };
       case 'o2Solve': return { ok: solveO2(match, p, act.pointId, act.code) };
       case 'reactorPad': return { ok: setReactorPad(match, p, act.index, act.holding) };
@@ -1001,6 +1097,8 @@
     // Сбой связи: терминалы заданий не отвечают. Это и есть цена саботажа —
     // команда обязана сначала восстановить связь в навигации.
     if (isCommsDown(match)) return false;
+    // Сторож за камерой не работает руками: иначе роль без цены.
+    if (p.watching) return false;
     // Ядро тоже проверяет дистанцию: сервер дублирует это, но локальная
     // игра и будущие клиенты идут напрямую в action().
     if (match.state !== STATE.PLAY) return false;
@@ -1697,6 +1795,7 @@
     tryKill, tryReport, isLightsOut, isCommsDown, nearestCorpse, canVent, tryMove,
     castVote, useEmergency, startMeeting, resolveVotes, sendMeetingChat,
     setReactorPad, fixLights, fixComms, solveO2, enterO2, isEngineer, repairHoldTime,
+    isWatch, canWatch, setWatching, watchTargets,
     SABOTAGES: VP.data.SABOTAGES,
     setHost, beginRound, serializeFor, eventsSplice, pushEvent, setState, endGame,
     _test: { chooseFakeTask },

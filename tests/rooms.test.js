@@ -830,3 +830,71 @@ test('ранги: session возвращает уровень после пер�
   assert.strictEqual(s.skin, 'antenna');
   T.handleMessage(client, { type: 'leave' });
 });
+
+/* ============================================================
+ *  Роль «Сторож» в онлайне (issue #102).
+ * ============================================================ */
+
+test('сторож в онлайне: действие камеры валидируется по роли', () => {
+  const client = fakeClient('u1', 'Хост');
+  const room = makeRoom([client]);
+  client.room = room;
+  T.startRoom(room);
+  if (room.tickHandle) clearInterval(room.tickHandle);
+  const match = room.match;
+  match.state = globalThis.VP.match.STATE.PLAY;
+  const watch = match.players.find((p) => p.role === globalThis.VP.data.ROLE.WATCH);
+  assert.ok(watch, 'в онлайн-матче есть сторож');
+
+  const actor = fakeClient(watch.id, watch.name);
+  actor.room = room;
+  actor.msgs.length = 0;
+  T.handleMessage(actor, { type: 'action', action: { type: 'watch', on: true, room: 'medbay' } });
+  assert.strictEqual(watch.watching, true, 'сторож включил камеру');
+  assert.ok(!actor.msgs.some((m) => m.type === 'actionFailed'), 'ошибки нет');
+  assert.strictEqual(watch.watchRoom, 'medbay');
+
+  // Чужому то же действие недоступно.
+  const other = match.players.find((p) => !p.isImpostor && p !== watch);
+  const stranger = fakeClient(other.id, other.name);
+  stranger.room = room;
+  stranger.msgs.length = 0;
+  T.handleMessage(stranger, { type: 'action', action: { type: 'watch', on: true, room: 'medbay' } });
+  assert.strictEqual(other.watching, false, 'не сторож камеру не включает');
+  assert.ok(stranger.msgs.some((m) => m.type === 'actionFailed'), 'отказ пришёл');
+
+  // Несуществующая комната отклоняется.
+  actor.msgs.length = 0;
+  T.handleMessage(actor, { type: 'action', action: { type: 'watch', on: true, room: 'атлантида' } });
+  assert.ok(actor.msgs.some((m) => m.type === 'actionFailed'), 'нет такой комнаты — отказ');
+  assert.strictEqual(watch.watchRoom, 'medbay', 'комната не перезаписана мусором');
+});
+
+test('сторож в онлайне: снапшот с камерой уходит только владельцу', () => {
+  const client = fakeClient('u1', 'Хост');
+  const room = makeRoom([client]);
+  client.room = room;
+  T.startRoom(room);
+  if (room.tickHandle) clearInterval(room.tickHandle);
+  const match = room.match;
+  const VPm = globalThis.VP;
+  match.state = VPm.match.STATE.PLAY;
+  const watch = match.players.find((p) => p.role === VPm.data.ROLE.WATCH);
+  assert.ok(watch, 'сторож найден');
+  match.players.forEach((p) => { p.body.x = 160; p.body.y = 130; });
+  VPm.match.action(match, watch.id, { type: 'watch', on: true, room: 'cafeteria' });
+
+  // Владелец камеры видит свой заряд и свою роль.
+  const mine = T.snapshotFor ? T.snapshotFor(match, watch.id) : VPm.serialize.buildSnapshot(match, watch.id);
+  const row = mine.players.find((p) => p.id === watch.id);
+  assert.ok(row.watchCharge != null, 'своему заряд виден');
+  assert.strictEqual(row.role, 'watch', 'свою роль сторож знает');
+  assert.ok(mine.watch, 'обзор камеры пришёл владельцу');
+
+  // Остальные видят скрытую роль и не видят обзор.
+  const stranger = match.players.find((p) => !p.isImpostor && p !== watch);
+  const other = VPm.serialize.buildSnapshot(match, stranger.id);
+  assert.strictEqual(other.watch, null, 'чужой обзор не уходит');
+  assert.strictEqual(other.players.find((p) => p.id === watch.id).role, 'unknown', 'сторож скрыт');
+  assert.strictEqual(other.players.find((p) => p.id === watch.id).watchCharge, null, 'заряд скрыт');
+});
