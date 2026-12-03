@@ -60,7 +60,11 @@
   function fitCanvas() {
     const stage = canvas.parentElement;
     const box = stage.getBoundingClientRect();
-    const scale = Math.min(box.width / W, box.height / H);
+    // На первом кадре после снятия hidden stage может ещё не иметь размера;
+    // нулевой scale оставил бы canvas 0×0 и пустую сцену.
+    const bw = box.width > 0 ? box.width : W;
+    const bh = box.height > 0 ? box.height : H;
+    const scale = Math.max(0.1, Math.min(bw / W, bh / H));
     canvas.style.width = Math.round(W * scale) + 'px';
     canvas.style.height = Math.round(H * scale) + 'px';
     canvas.width = W;
@@ -69,7 +73,6 @@
 
   function newRun() {
     S.game = OD.createGame({ seed: seedNow(), levels: OD.LEVELS });
-    S.running = true;
     S.paused = false;
     S.last = 0;
     S.log = [];
@@ -79,7 +82,14 @@
     addLog('Смена открыта. Док 1 из ' + S.game.levels + '.', 'good');
     fitCanvas();
     syncHud();
-    loop(performance.now());
+    startLoop();
+  }
+
+  function startLoop() {
+    if (S.running) return;
+    S.running = true;
+    S.last = 0;
+    S.raf = requestAnimationFrame(loop);
   }
 
   function addLog(text, kind) {
@@ -111,6 +121,7 @@
     const st = S.game.status;
     if (st === 'docked' || st === 'crashed' || st === 'drifted' || st === 'timeout') {
       OD.advance(S.game);
+      if (S.game.status === 'won') { onLevelEnd(); return; }
       hideBanner();
       syncHud();
       addLog('Док ' + S.game.level + ': зонд на новой орбите.', '');
@@ -162,6 +173,9 @@
   $('bannerBtn').addEventListener('click', onBanner);
   $('resetBtn').addEventListener('click', () => { if (S.game) saveBest(S.game.score); newRun(); });
   window.addEventListener('resize', () => { if (!S.game) return; fitCanvas(); });
+  if (typeof ResizeObserver !== 'undefined') {
+    new ResizeObserver(() => { if (S.game) fitCanvas(); }).observe(canvas.parentElement);
+  }
 
   /** Вектор тяги: к курсору или по клавишам (клавиши приоритетнее). */
   function thrustVector() {
@@ -454,6 +468,9 @@
     } else if (g.status === 'lost') {
       showBanner('СМЕНА ЗАКРЫТА', g.message, 'lost');
       addLog('Смена закрыта: ' + g.score + ' очков.', 'bad');
+    } else if (g.status === 'won') {
+      showBanner('ВСЕ ДОКИ', g.message, 'won');
+      addLog('Кольцо пройдено: ' + g.score + ' очков.', 'good');
     }
   }
 

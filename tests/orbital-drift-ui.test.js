@@ -102,3 +102,48 @@ test('Orbital UI: клавиша R начинает новую смену и н�
   assert.notStrictEqual(w.OD_debug.game.seed, first, 'seed сменился');
   assert.strictEqual(doc.getElementById('hudLives').textContent, '3');
 });
+
+test('Orbital UI: последний док показывает победу, затем новая смена', { skip: SKIP }, (t) => {
+  const { doc, w } = boot(t);
+  doc.getElementById('startBtn').click();
+  const g = w.OD_debug.game;
+  g.level = g.levels;
+  g.status = 'docked';
+  g.lastEvent = { status: 'docked', points: 700 };
+  w.OD_debug.onLevelEnd();
+  doc.getElementById('bannerBtn').click();
+  assert.strictEqual(g.status, 'won', 'пятый док закрывает кольцо');
+  assert.strictEqual(doc.getElementById('banner').hidden, false, 'баннер победы виден');
+  assert.match(doc.getElementById('bannerTitle').textContent, /ВСЕ ДОКИ/);
+  doc.getElementById('bannerBtn').click();
+  assert.strictEqual(doc.getElementById('hudLevel').textContent, '1 / 5', 'новая смена');
+  assert.strictEqual(doc.getElementById('hudLives').textContent, '3');
+});
+
+
+test('Orbital UI: нулевой stage не оставляет canvas нулевого размера', { skip: SKIP }, (t) => {
+  const { doc, w } = boot(t);
+  w.HTMLElement.prototype.getBoundingClientRect = () => ({
+    left: 0, top: 0, width: 0, height: 0, right: 0, bottom: 0, x: 0, y: 0,
+  });
+  doc.getElementById('startBtn').click();
+  const canvas = doc.getElementById('space');
+  assert.notStrictEqual(canvas.style.width, '0px', 'ширина не схлопнулась');
+  assert.notStrictEqual(canvas.style.height, '0px', 'высота не схлопнулась');
+});
+
+
+test('Orbital UI: игровой цикл действительно двигает время и физику', { skip: SKIP }, (t) => {
+  const { doc, w } = boot(t);
+  const frames = [];
+  w.requestAnimationFrame = (cb) => { frames.push(cb); return frames.length; };
+  doc.getElementById('startBtn').click();
+  assert.ok(frames.length > 0, 'цикл запланирован');
+  const g = w.OD_debug.game;
+  const t0 = g.time;
+  const x0 = g.probe.x;
+  frames.shift()(1000);
+  frames.shift()(2000);
+  assert.ok(g.time < t0, 'время уровня уменьшилось');
+  assert.notStrictEqual(g.probe.x, x0, 'зонд сдвинулся');
+});
