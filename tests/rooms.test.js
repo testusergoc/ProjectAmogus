@@ -951,3 +951,9 @@ test('реплей: комната без матча не падает на game
   const over = out.find((m) => m.type === 'gameOver');
   assert.strictEqual(over.replay, null, 'без комнаты реплея нет');
 });
+
+
+test('лимит реплея влезает в одно WebSocket-сообщение', () => {
+  const ws = require(path.join(__dirname, '..', 'server', 'ws.js'));
+  assert.ok(T.MAX_REPLAY_KB * 1024 + 4096 < ws.MAX_MESSAGE, 'запас на конверт gameOver');
+});

@@ -35,8 +35,11 @@ const MAX_ACTIONS_PER_WINDOW = 20;
 /** Сколько сервер держит место игрока после обрыва связи. */
 const RESUME_GRACE_MS = 30000;
 const AUDIT_HISTORY = 50;
-/** Лимит реплея в одном сообщении: больше не отправляем, чтобы не забить сокет. */
-const MAX_REPLAY_KB = 900;
+/**
+ * Лимит реплея в одном сообщении. Клиентский ws-парсер режет сообщения
+ * больше 256 КБ, поэтому оставляем запас на конверт gameOver.
+ */
+const MAX_REPLAY_KB = 200;
 const AUDIT_KICK_SCORE = 100;
 const AUDIT_WEIGHTS = { rateLimit: 5, badAction: 2, badInput: 1, reject: 1 };
 const auditTotals = { violations: 0, kicked: 0, byKind: {} };
@@ -1003,5 +1006,5 @@ function stats() {
 
 module.exports = {
   onConnection, stats, rooms,
-  _test: { startRoom, tickRoom, handleMessage, handleEvent, filterEventsFor, finishRound, disconnectClient, leaveRoom },
+  _test: { startRoom, tickRoom, handleMessage, handleEvent, filterEventsFor, finishRound, disconnectClient, leaveRoom, MAX_REPLAY_KB },
 };
