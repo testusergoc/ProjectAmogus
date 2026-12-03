@@ -22,6 +22,11 @@
         <div class="task-count" id="taskCount">0 / 0</div>
       </div>
       <div class="card room-card" id="roomCard">ОРАНЖЕРЕЯ</div>
+      <!-- Курс к ближайшей невыполненной задаче: стрелка и расстояние -->
+      <div class="card guide-card hidden" id="guideCard" title="Курс к ближайшей задаче">
+        <span class="guide-arrow" id="guideArrow">➤</span>
+        <span class="guide-text" id="guideText">—</span>
+      </div>
     </div>
     <div class="hud-center">
       <div id="sabotageBanner" class="sabotage-banner hidden">
@@ -332,6 +337,7 @@
 <script src="/src/core/util.js"></script>
 <script src="/src/world/ship.js"></script>
 <script src="/src/world/nav.js"></script>
+<script src="/src/world/guide.js"></script>
 <script src="/src/game/data.js"></script>
 <script src="/src/game/minigames.js"></script>
 <script src="/src/game/match.js"></script>

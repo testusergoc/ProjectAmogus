@@ -1795,7 +1795,7 @@
     tryKill, tryReport, isLightsOut, isCommsDown, nearestCorpse, canVent, tryMove,
     castVote, useEmergency, startMeeting, resolveVotes, sendMeetingChat,
     setReactorPad, fixLights, fixComms, solveO2, enterO2, isEngineer, repairHoldTime,
-    isWatch, canWatch, setWatching, watchTargets,
+    isWatch, canWatch, setWatching, watchTargets, doorSet,
     SABOTAGES: VP.data.SABOTAGES,
     setHost, beginRound, serializeFor, eventsSplice, pushEvent, setState, endGame,
     _test: { chooseFakeTask },

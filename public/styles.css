@@ -293,6 +293,22 @@ label input { margin-top: 6px; letter-spacing: 0; text-transform: none; color: v
 .task-bar-fill { height: 100%; width: 0%; border-radius: 4px; background: linear-gradient(90deg, #37e0c8, #63b3ff); transition: width .5s cubic-bezier(.2,.9,.2,1); box-shadow: 0 0 12px rgba(55,224,200,0.6); }
 .task-count { margin-top: 5px; font-family: var(--mono); font-size: 10.5px; color: var(--text-dim); }
 .room-card { font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.16em; color: var(--accent); }
+/* Курс к ближайшей задаче: стрелка + дистанция по коридорам */
+.guide-card {
+  display: flex; align-items: center; gap: 8px;
+  font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.1em;
+  color: #78e6ff;
+}
+.guide-card.hidden { display: none; }
+.guide-arrow {
+  display: inline-block; font-size: 13px; line-height: 1;
+  transform-origin: 50% 50%; transition: transform .12s linear;
+  color: #78e6ff; text-shadow: 0 0 8px rgba(120, 230, 255, 0.6);
+}
+.guide-text { font-variant-numeric: tabular-nums; }
+@media (max-width: 720px) {
+  .guide-card { display: none; }
+}
 .timer-card { text-align: right; }
 .timer-value { font-family: var(--mono); font-size: 18px; font-weight: 700; letter-spacing: 0.04em; }
 .icon-btn {

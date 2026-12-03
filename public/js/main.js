@@ -1012,6 +1012,62 @@
   /* =========================================================
    *  Построение «вида» для рендера
    * ========================================================= */
+  /* =========================================================
+   *  Подсказка курса к ближайшей задаче
+   * ========================================================= */
+  const guide = { route: null, targetUid: null, at: 0, key: '' };
+
+  /** Ближайшая невыполненная задача по длине пути, а не по прямой. */
+  function nearestTaskRoute(me, tasks, closedDoors) {
+    if (!me || !tasks || !tasks.length) return null;
+    const from = { x: me.x, y: me.y };
+    let best = null;
+    for (const t of tasks) {
+      if (t.done) continue;
+      const route = VP.guide.routeTo(from, { x: t.x, y: t.y }, { closedDoors });
+      if (!route) continue;
+      let len = 0;
+      let prev = from;
+      for (const p of route) { len += Math.hypot(p.x - prev.x, p.y - prev.y); prev = p; }
+      if (!best || len < best.len) best = { len, route, task: t };
+    }
+    return best;
+  }
+
+  /**
+   * Курс пересчитываем не каждый кадр: путь по сетке стоит времени, а
+   * игрок за кадр сдвигается на пару пикселей. 250 мс хватает, чтобы
+   * подсказка не «отставала» на глаз, и не жжёт CPU.
+   */
+  function updateGuide(view, dt) {
+    const now = performance.now();
+    const me = view.me;
+    const tasks = view.showTasks ? (view.tasks || []) : [];
+    const key = (view.state || '') + ':' + (view.sabotage && view.sabotage.doors ? view.sabotage.doors.join(',') : '')
+      + ':' + tasks.map((t) => t.uid + (t.done ? '1' : '0')).join(',');
+    const shouldWatch = !!(me && me.alive && view.state === 'play' && tasks.length);
+    if (!shouldWatch) {
+      guide.route = null; guide.targetUid = null;
+      return null;
+    }
+    if (guide.route && guide.key === key && now - guide.at < 250) return guide;
+    const found = nearestTaskRoute(me, tasks, (view.sabotage && view.sabotage.doors && view.sabotage.doors.length)
+      ? toDoorSet(view.sabotage.doors) : null);
+    guide.key = key;
+    guide.at = now;
+    guide.route = found ? found.route : null;
+    guide.targetUid = found ? found.task.uid : null;
+    guide.task = found ? found.task : null;
+    guide.length = found ? found.len : 0;
+    return guide;
+  }
+
+  function toDoorSet(ids) {
+    const set = {};
+    for (const id of ids) set[id] = true;
+    return set;
+  }
+
   function buildView() {
     const view = {
       players: [],
@@ -1120,6 +1176,9 @@
       });
       view.showTasks = !S.isImpostor && !view.commsDown;
     }
+    // Курс к ближайшей задаче: стрелка на HUD и линия на мини-карте.
+    // Только для живого экипажа в игре: призраку и импостеру он не нужен.
+    view.guide = updateGuide(view, 0);
     return view;
   }
 
@@ -1171,6 +1230,7 @@
       renderer.render(view);
       if (uiActive) {
         ui.updateHud(S.mode === 'local' ? localHudSnap() : S.snap, view.me, computeCanDo(view));
+        ui.updateGuide(view.guide, view);
         if (ui.minimap && !ui.mobile) {
           ui.setCommsDown(!!view.commsDown);
           if (!view.commsDown) ui.minimap.draw(view, renderer.time);

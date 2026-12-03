@@ -419,6 +419,37 @@
       if (tag) tag.classList.toggle('ghost', ghosting);
     }
 
+    /**
+     * Курс к ближайшей задаче: стрелка поворачивается на направление
+     * маршрута, подпись показывает расстояние по коридорам.
+     * Скрываем подсказку, когда задания выполнят все, идёт собрание
+     * или связь потеряна — там она врёт.
+     */
+    updateGuide(guide, view) {
+      const card = $('guideCard');
+      if (!card) return;
+      const me = view && view.me;
+      const route = guide && guide.route;
+      // Связь может прийти двумя путями: снапшот сервера кладёт её в
+      // sabotage.commsDown, локальный вид — в view.commsDown. Проверяем оба.
+      const commsDown = !!(view && (view.commsDown
+        || (view.sabotage && view.sabotage.commsDown)));
+      const show = !!(route && route.length && me && me.alive
+        && view.state === 'play' && !commsDown);
+      card.classList.toggle('hidden', !show);
+      if (!show) return;
+      const next = route[0];
+      const dx = next.x - me.x;
+      const dy = next.y - me.y;
+      const angle = Math.atan2(dy, dx) * 180 / Math.PI;
+      $('guideArrow').style.transform = 'rotate(' + angle.toFixed(1) + 'deg)';
+      // Расстояние по маршруту в «метрах»: 10 px корабля ≈ 1 м.
+      const meters = Math.max(0, Math.round((guide.length || 0) / 10));
+      $('guideText').textContent = meters + ' м';
+      const task = guide.task;
+      card.title = task && task.name ? task.name : 'Курс к ближайшей задаче';
+    }
+
     updateActionButtons(snap, lp, canDo) {
       const imp = (this.cb.amIImpostor && this.cb.amIImpostor()) || false;
       const show = (id, on) => $(id).classList.toggle('hidden-btn', !on);

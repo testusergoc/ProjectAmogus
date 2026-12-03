@@ -1008,6 +1008,26 @@
           ctx.beginPath(); ctx.arc(ox + p.x * s, oy + p.y * s, 5.5 + Math.sin(time * 4) * 1.2, 0, Math.PI * 2); ctx.stroke();
         }
       }
+      // Курс к ближайшей задаче: линия по коридорам + метка цели.
+      if (view.guide && view.guide.route && view.guide.route.length && view.me) {
+        const route = view.guide.route;
+        ctx.save();
+        ctx.strokeStyle = 'rgba(120, 230, 255, 0.75)';
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(ox + view.me.x * s, oy + view.me.y * s);
+        for (const p of route) ctx.lineTo(ox + p.x * s, oy + p.y * s);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        const last = route[route.length - 1];
+        ctx.strokeStyle = 'rgba(120, 230, 255, 0.95)';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.arc(ox + last.x * s, oy + last.y * s, 4.5 + Math.sin(time * 5) * 1.2, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
       // Саботаж
       if (view.sabotage && view.sabotage.active === 'reactor') {
         for (const pad of ship.reactorPads) {
