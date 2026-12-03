@@ -57,6 +57,15 @@
     </div>
   </div>
   <div id="toastWrap" class="toast-wrap"></div>
+  <!-- Камера сторожа: видна только владельцу роли и только когда включена -->
+  <div id="watchPanel" class="watch-panel hidden">
+    <div class="watch-head">
+      <span class="watch-kicker">КАМЕРА · <b id="watchRoom">ОРАНЖЕРЕЯ</b></span>
+      <span class="watch-charge" id="watchCharge">25.0 с</span>
+    </div>
+    <div class="watch-bar"><i id="watchFill"></i></div>
+    <div class="watch-targets" id="watchTargets"></div>
+  </div>
   <div id="chatLog" class="chat-log"></div>
 </div>
 
@@ -153,7 +162,18 @@
             </label>
             <label>Цвет скафандра</label>
             <div class="color-row" id="colorRow"></div>
+            <label>Шапка</label>
+            <div class="skin-row" id="skinRow"></div>
           </div>
+        </div>
+        <div class="rank-block">
+          <div class="rank-head">
+            <span class="rank-level" id="rankLevel">УР. 1</span>
+            <span class="rank-name" id="rankName">НОВОБРАНЕЦ</span>
+            <span class="rank-xp" id="rankXp">0 / 120</span>
+          </div>
+          <div class="rank-bar"><i id="rankFill"></i></div>
+          <div class="rank-foot" id="rankFoot">0 матчей · 0 побед · +0 за последний</div>
         </div>
         <div class="panel-foot">
           <button class="primary xl" id="btnLocal">ИГРАТЬ ПРОТИВ БОТОВ</button>
@@ -295,6 +315,7 @@
 <script src="/src/game/minigames.js"></script>
 <script src="/src/game/match.js"></script>
 <script src="/src/game/serialize.js"></script>
+<script src="/src/game/rank.js"></script>
 <script src="/js/net.js"></script>
 <script src="/js/audio.js"></script>
 <script src="/js/input.js"></script>

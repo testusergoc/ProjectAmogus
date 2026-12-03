@@ -11,6 +11,7 @@
 
   function serializePlayer(p, match, viewer, showAll) {
     const reveal = showAll || !p.alive || match.state === VP.match.STATE.END;
+    const ended = match.state === VP.match.STATE.END;
     return {
       id: p.id,
       name: p.name,
@@ -25,9 +26,15 @@
       alive: !!p.alive,
       // Инженер виден всем: это не тайная роль, а полезная информация
       // для экипажа (кто чинит) и для саботажника (кого убивать первым).
+      // Инженер — не тайная роль: его видят все, это информация для
+      // координации экипажа и мишень для саботажника. Сторож, наоборот,
+      // знает о себе только сам: иначе саботажник сразу видит, за кем следить.
       role: p.isImpostor
         ? (reveal ? 'impostor' : 'unknown')
-        : (p.role === VP.data.ROLE.ENGINEER ? 'engineer' : (reveal ? 'crew' : 'unknown')),
+        : (p.role === VP.data.ROLE.ENGINEER ? 'engineer'
+          : (p.role === VP.data.ROLE.WATCH
+            ? (ended || (viewer && viewer.id === p.id) ? 'watch' : 'unknown')
+            : (reveal ? 'crew' : 'unknown'))),
       venting: viewer && p.id === viewer.id ? !!p.venting : false,
       hidden: !!p.venting && !(viewer && p.id === viewer.id),
       // Math.round(null) === 0: труп «в углу карты» появлялся у игроков без
@@ -35,6 +42,12 @@
       corpseX: p.alive || p.corpseX == null ? null : Math.round(p.corpseX),
       corpseY: p.alive || p.corpseY == null ? null : Math.round(p.corpseY),
       killedAt: p.alive ? null : p.killedAt,
+      // Косметика: шапка куплена по уровню и видна всем. На логику не влияет.
+      hat: p.hat == null ? 0 : p.hat,
+      // Заряд камеры знает только сам сторож: остальным незачем.
+      watchCharge: viewer && p.id === viewer.id ? Math.round((p.watchCharge || 0) * 10) / 10 : null,
+      watching: viewer && p.id === viewer.id ? !!p.watching : false,
+      watchRoom: viewer && p.id === viewer.id ? (p.watchRoom || null) : null,
       bot: !!p.bot,
       disconnected: !!p.disconnected,
       ejected: !!p.ejected,
@@ -51,6 +64,8 @@
       pads: match.sabotage.pads.slice(),
       // Какие гермодвери заперты — клиенту нужно рисовать створки.
       doors: (match.sabotage.doors || []).slice(),
+      // Связь: клиент прячет карту, задания и мини-карту.
+      commsDown: match.sabotage.active === 'comms' && !match.sabotage.fixed.comms,
     };
   }
 
@@ -106,6 +121,16 @@
       impostorIds: showAll ? match.impostorIds.slice() : [],
       result: match.result ? { winner: match.result.winner, reason: match.result.reason } : null,
       meeting: serializeMeeting(match, viewerId),
+      // Камера: только владельцу и только когда она включена.
+      watch: (() => {
+        if (!viewer || !viewer.watching) return null;
+        return {
+          room: viewer.watchRoom,
+          charge: Math.round((viewer.watchCharge || 0) * 10) / 10,
+          max: VP.data.BALANCE.watchChargeMax,
+          targets: VP.match.watchTargets(match, viewer).map((t) => ({ id: t.id })),
+        };
+      })(),
     };
   }
 

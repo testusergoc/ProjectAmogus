@@ -104,7 +104,7 @@
     { id: 'v-stor', room: 'storage', x: 605, y: 875 },
   ];
 
-  /* Задания. type: wires | swipe | hold | asteroids | simon */
+  /* Задания. type: wires | swipe | hold | asteroids | simon | lights | cleaning */
   const TASK_POINTS = [
     { id: 't1', room: 'cafeteria',  x: 210, y: 130, type: 'wires',   name: 'Починить проводку в оранжерее' },
     { id: 't2', room: 'cafeteria',  x: 450, y: 130, type: 'hold',    name: 'Откалибровать полив' },
@@ -126,6 +126,8 @@
     { id: 't18', room: 'reactor',   x: 1500, y: 860, type: 'swipe',  name: 'Охладить контур' },
     { id: 't19', room: 'engine',    x: 80,  y: 450, type: 'hold',    name: 'Проверить тягу' },
     { id: 't20', room: 'engine',    x: 130, y: 690, type: 'wires',   name: 'Смазать турбину' },
+    { id: 't21', room: 'storage',   x: 860, y: 690, type: 'cleaning', name: 'Прочистить вентиляцию трюма' },
+    { id: 't22', room: 'medbay',    x: 250, y: 645, type: 'cleaning', name: 'Продезинфицировать фильтры' },
   ];
 
   /* Площадки саботажа «Реактор»: держать обе одновременно. */
@@ -145,6 +147,8 @@
       { id: 'o2-b', x: 400, y: 600, room: 'medbay' },
     ],
     emergency: { x: 335, y: 120, room: 'cafeteria' },
+    // Пост сторожа: камера висит на стене оранжереи рядом с рубкой.
+    watch: { x: 500, y: 250, room: 'cafeteria' },
   };
 
   const SHIP = {
@@ -201,15 +205,27 @@
     for (const b of SHIP.blockers) if (rectContains(b, x, y)) return true;
     return isDoorBlocked(x, y, closedDoors) != null;
   }
+  // Направления вокруг тела: isFree зовётся десятки раз за тик (движение игрока,
+  // ботов, поиск маршрута), а тригонометрия на каждую точку — лишняя работа.
+  function unitRing(count) {
+    const out = [];
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2;
+      out.push({ c: Math.cos(a), s: Math.sin(a) });
+    }
+    return out;
+  }
+  const RING8 = unitRing(8);
+  const RING16 = unitRing(16);
+
   /** Полностью ли свободна точка для существа радиуса r. */
   function isFree(x, y, radius, closedDoors) {
     const r = radius || 0;
     if (r <= 0) return onFloor(x, y) && !inBlocker(x, y, closedDoors);
     // центр + 8 точек по окружности
     if (!onFloor(x, y) || inBlocker(x, y, closedDoors)) return false;
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2;
-      const px = x + Math.cos(a) * r, py = y + Math.sin(a) * r;
+    for (let i = 0; i < RING8.length; i++) {
+      const px = x + RING8[i].c * r, py = y + RING8[i].s * r;
       if (!onFloor(px, py) || inBlocker(px, py, closedDoors)) return false;
     }
     return true;
@@ -220,9 +236,8 @@
     if (isFree(x, y, radius)) return { x, y };
     for (let ring = 1; ring <= 40; ring++) {
       const rad = ring * 6;
-      for (let i = 0; i < 16; i++) {
-        const a = (i / 16) * Math.PI * 2;
-        const px = x + Math.cos(a) * rad, py = y + Math.sin(a) * rad;
+      for (let i = 0; i < RING16.length; i++) {
+        const px = x + RING16[i].c * rad, py = y + RING16[i].s * rad;
         if (isFree(px, py, radius)) return { x: px, y: py };
       }
     }
@@ -243,6 +258,8 @@
   function hasLineOfSight(x1, y1, x2, y2, opts) {
     const step = (opts && opts.step) || 14;
     const ignoreBlockers = !!(opts && opts.ignoreBlockers);
+    // Запертые гермодвери — такая же преграда для взгляда, как мебель.
+    const closedDoors = (opts && opts.closedDoors) || null;
     const d = Math.hypot(x2 - x1, y2 - y1);
     if (d < 1) return true;
     const steps = Math.ceil(d / step);
@@ -250,7 +267,7 @@
       const t = i / steps;
       const x = x1 + (x2 - x1) * t, y = y1 + (y2 - y1) * t;
       if (!onFloor(x, y)) return false;
-      if (!ignoreBlockers && inBlocker(x, y)) return false;
+      if (!ignoreBlockers && inBlocker(x, y, closedDoors)) return false;
     }
     return true;
   }

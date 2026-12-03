@@ -43,6 +43,7 @@
       this.task = null;
       this.meetingData = null;
       this.voteTarget = null;
+      this.skinId = 'plain';
       this.role = 'crew';
       this.myTasksProgress = root.__vp_tasksProgress || null;
       this.bindMenus();
@@ -92,6 +93,14 @@
         this.name = e.target.value.slice(0, 14);
         this.cb.onNameChange && this.cb.onNameChange(this.name);
       });
+      $('skinRow').addEventListener('click', (e) => {
+        const b = e.target.closest ? e.target.closest('.skin-dot') : null;
+        if (!b) return;
+        VP.audio.play('click');
+        if (b.classList.contains('locked')) return;
+        this.setSkin(b.dataset.skin);
+        this.cb.onSkinChange && this.cb.onSkinChange(b.dataset.skin);
+      });
       click('helpClose', () => this.closeHelp());
       $('helpModal').addEventListener('click', (e) => { if (e.target.id === 'helpModal') this.closeHelp(); });
     }
@@ -129,11 +138,62 @@
       this.updateAvatar();
     }
 
+    /* ================= ПРОФИЛЬ И РАНГ ================= */
+    /**
+     * Рисует блок прогресса. Принимает уже посчитанные числа, поэтому
+     * UI не знает, откуда они: localStorage, сервер или тест.
+     */
+    setRank(info) {
+      if (!info) return;
+      const prog = info.progress || { level: 1, into: 0, need: 120, pct: 0 };
+      $('rankLevel').textContent = 'УР. ' + prog.level;
+      $('rankName').textContent = info.rankName || '';
+      $('rankXp').textContent = prog.need > 0
+        ? U.formatNumber(prog.into) + ' / ' + U.formatNumber(prog.need)
+        : 'МАКС';
+      $('rankFill').style.width = Math.round(prog.pct * 100) + '%';
+      const foot = [];
+      foot.push((info.games || 0) + ' матчей');
+      foot.push((info.wins || 0) + ' побед');
+      if (info.lastGain) foot.push('+' + info.lastGain + ' за последний');
+      $('rankFoot').textContent = foot.join(' · ');
+      this.renderSkins(info.skins || [], info.level || prog.level, info.skin);
+    }
+
+    renderSkins(skins, level, activeId) {
+      const row = $('skinRow');
+      if (!row) return;
+      row.innerHTML = '';
+      for (const sk of skins) {
+        const locked = sk.level > level;
+        const b = el('button', 'skin-dot' + (locked ? ' locked' : '') + (sk.id === activeId ? ' active' : ''));
+        b.dataset.skin = sk.id;
+        b.title = locked ? sk.name + ' · откроется на ' + sk.level + ' уровне' : sk.name;
+        if (locked) b.dataset.level = String(sk.level);
+        b.textContent = sk.icon || '▪';
+        row.appendChild(b);
+      }
+    }
+
+    setSkin(id) {
+      this.skinId = id;
+      const row = $('skinRow');
+      if (!row) return;
+      for (const b of row.children) b.classList.toggle('active', b.dataset.skin === id);
+      this.updateAvatar();
+    }
+
+    hatIndex() {
+      const f = VP.rank && VP.rank.findSkin;
+      const sk = f ? f(this.skinId) : null;
+      return sk ? sk.hat : 0;
+    }
+
     updateAvatar() {
       const c = this.colors.find((x) => x.id === this.colorId) || this.colors[0];
       const host = $('avatarPreview');
       host.innerHTML = '';
-      host.appendChild(crewCanvas(106, 126, c, { hat: 1 }));
+      host.appendChild(crewCanvas(106, 126, c, { hat: this.hatIndex() }));
     }
 
     drawMenuStars() {
@@ -295,7 +355,10 @@
       if (isImpostor) this.role = 'impostor';
       tag.classList.toggle('impostor', isImpostor);
       tag.classList.toggle('engineer', !isImpostor && this.role === 'engineer');
-      tag.textContent = isImpostor ? 'САБОТАЖНИК' : (this.role === 'engineer' ? 'ИНЖЕНЕР' : 'ЭКИПАЖ');
+      tag.classList.toggle('watch', !isImpostor && this.role === 'watch');
+      tag.textContent = isImpostor
+        ? 'САБОТАЖНИК'
+        : (this.role === 'engineer' ? 'ИНЖЕНЕР' : (this.role === 'watch' ? 'СТОРОЖ' : 'ЭКИПАЖ'));
     }
 
     updateHud(snap, localPlayer, canDo) {
@@ -306,7 +369,12 @@
       $('taskFill').style.width = pct + '%';
       // Счётчик показывает личные задания, полоса — прогресс всей команды.
       const my = this.myTasksProgress ? this.myTasksProgress() : null;
-      $('taskCount').textContent = my ? (my.done + ' / ' + my.total + ' ваших') : (done + ' / ' + total);
+      const commsDown = !!(snap.sabotage && snap.sabotage.commsDown);
+      const top = document.querySelector('.hud-top');
+      if (top) top.classList.toggle('comms-down', commsDown);
+      $('taskCount').textContent = commsDown
+        ? 'СВЯЗЬ ПОТЕРЯНА'
+        : (my ? (my.done + ' / ' + my.total + ' ваших') : (done + ' / ' + total));
       $('taskCount').title = 'Команда: ' + done + ' / ' + total;
       $('roundTimer').textContent = U.formatTime(snap.roundTimer || 0);
       $('roundTimer').style.color = (snap.roundTimer || 0) < 60 ? '#ff8595' : '';
@@ -331,6 +399,9 @@
         if (sab.active === 'comms') $('sabTimer').textContent = 'НЕТ СВЯЗИ';
         // Двери не чинят: плашка прямо говорит, что их надо переждать.
         if (sab.active === 'doors') $('sabTimer').textContent = U.formatTime(Math.max(0, sab.timer)) + ' · ЖДАТЬ';
+        if (sab.active === 'comms') {
+          $('sabTimer').textContent = 'НЕТ СВЯЗИ · ' + U.formatTime(Math.max(0, sab.timer));
+        }
       } else banner.classList.add('hidden');
       // Кнопки
       this.updateActionButtons(snap, localPlayer, canDo);
@@ -374,6 +445,39 @@
       const allHidden = inMeeting;
       if (allHidden) $('actionBar').style.display = 'none';
       else $('actionBar').style.display = 'flex';
+    }
+
+    /**
+     * Плашка камеры сторожа. Обновляется из вида каждый кадр, поэтому
+     * не хранит состояние: включена ли камера, сколько заряда, кого видно.
+     */
+    updateWatch(view) {
+      const panel = $('watchPanel');
+      if (!panel) return;
+      const on = !!(view && view.watching);
+      panel.classList.toggle('hidden', !on);
+      if (!on) return;
+      const room = VP.ship.roomById(view.watchRoom);
+      $('watchRoom').textContent = room ? room.name.toUpperCase() : '—';
+      const max = view.watchMax || 1;
+      const left = Math.max(0, view.watchCharge || 0);
+      $('watchCharge').textContent = left.toFixed(1) + ' с';
+      $('watchFill').style.width = Math.round(Math.min(1, left / max) * 100) + '%';
+      const box = $('watchTargets');
+      const targets = (view.watchTargets || [])
+        .map((t) => (view.players || []).find((p) => p.id === t.id))
+        .filter(Boolean);
+      box.innerHTML = '';
+      if (!targets.length) {
+        box.appendChild(el('span', 'watch-chip empty', 'никого не видно'));
+        return;
+      }
+      for (const t of targets) {
+        const chip = el('span', 'watch-chip', escapeHtml(t.name));
+        const c = this.colors.find((x) => x.id === t.colorId);
+        if (c) chip.style.borderLeft = '3px solid ' + c.hex;
+        box.appendChild(chip);
+      }
     }
 
     toast(text, kind, ms) {
@@ -501,6 +605,7 @@
           if (idx >= 0 && idx < 4) t.toggle(idx);
           break;
         }
+        case 'cleaning': t.click(x, y); break;
         case 'o2code': this.o2Press(x, y); break;
         default: break;
       }
@@ -593,6 +698,7 @@
         case 'asteroids': this.drawAsteroids(ctx, w, h, P, t); break;
         case 'simon': this.drawSimon(ctx, w, h, t); break;
         case 'lights': this.drawLights(ctx, w, h, t); break;
+        case 'cleaning': this.drawCleaning(ctx, w, h, P, t); break;
         case 'o2code': this.drawO2(ctx, w, h, t); break;
         default: break;
       }
@@ -901,6 +1007,36 @@
         ctx.fillStyle = 'rgba(255,90,110,0.85)';
         ctx.fillText('НЕВЕРНЫЙ ПОРЯДОК — СБРОС', w / 2, 30);
       }
+    }
+
+    /* --- уборка вентиляции --- */
+    drawCleaning(ctx, w, h, P, t) {
+      // Решётка вентиляции: рамка и ламели.
+      ctx.fillStyle = '#0a1620';
+      R.roundRect(ctx, w * 0.06, h * 0.1, w * 0.88, h * 0.8, 12);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(120,190,220,0.35)'; ctx.lineWidth = 2;
+      R.roundRect(ctx, w * 0.06, h * 0.1, w * 0.88, h * 0.8, 12);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(120,190,220,0.14)'; ctx.lineWidth = 3;
+      for (let y = h * 0.18; y < h * 0.88; y += h * 0.09) {
+        ctx.beginPath(); ctx.moveTo(w * 0.1, y); ctx.lineTo(w * 0.9, y); ctx.stroke();
+      }
+      // Пятна грязи.
+      for (const s of t.spots) {
+        if (s.cleaned) continue;
+        const [x, y] = P(s.x, s.y);
+        const r = Math.max(6, s.r * w);
+        const g = ctx.createRadialGradient(x, y, r * 0.2, x, y, r);
+        g.addColorStop(0, 'rgba(126,96,52,0.95)');
+        g.addColorStop(1, 'rgba(74,52,24,0.15)');
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.fillStyle = 'rgba(230,241,248,0.65)';
+      ctx.font = '600 11px ui-monospace, monospace';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+      ctx.fillText('ОЧИЩЕНО ' + t.cleaned + ' / ' + t.spots.length, w / 2, h * 0.03);
     }
 
     /* --- набор кода кислорода --- */
@@ -1275,6 +1411,15 @@
       }
       const st = $('endStats');
       st.innerHTML = '';
+      // Опыт: строка «+N XP · уровень». Живёт внутри блока статистики,
+      // который очищается при каждом показе, — дублей не будет.
+      if (info.gain) {
+        const g = info.gain;
+        const up = g.levelAfter > g.levelBefore ? ' · новый уровень!' : '';
+        const xp = el('div', 'end-xp');
+        xp.innerHTML = '<b>+' + g.score.total + ' XP</b> · уровень ' + g.levelAfter + up;
+        st.appendChild(xp);
+      }
       const stats = info.stats || {};
       for (const [label, value] of Object.entries(stats)) {
         st.appendChild(el('div', null, `<b>${escapeHtml(String(value))}</b>${escapeHtml(label)}`));

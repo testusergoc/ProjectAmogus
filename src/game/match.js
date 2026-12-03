@@ -71,6 +71,11 @@
       reportReadyAt: 0,
       emergencyUses: B.emergencyButtonUses,
       emergencyReadyAt: 0,
+      // Камера сторожа. У остальных ролей поля просто не используются:
+      // watching — камера включена, watchRoom — за какой комнатой смотрит.
+      watching: false,
+      watchRoom: null,
+      watchCharge: B.watchChargeMax,
       // Раскрытие (для UI и ИИ)
       revealedAt: -999,
       lastSeenAt: {},
@@ -219,6 +224,23 @@
       match.engineerIds = [eng.id];
     } else {
       match.engineerIds = [];
+    }
+    // Сторож — вторая уникальная роль экипажа. Он появляется только когда
+    // в команде достаточно людей (инженер + сторож + хотя бы один «простой»
+    // член экипажа), иначе роли съедают весь экипаж.
+    // Порог выше, чем у инженера: кроме сторожа и инженера в команде должны
+    // остаться хотя бы два «простых» члена экипажа, иначе особые роли
+    // съедают весь экипаж и играть становится некому.
+    const watchPool = crewPool.filter((p) => p.role === VP.data.ROLE.CREW);
+    const wantWatch = crewPool.length >= 4 && watchPool.length >= 2 && !match.settings.noWatch;
+    if (wantWatch) {
+      const w = watchPool[0];
+      w.role = VP.data.ROLE.WATCH;
+      w.watchCharge = B.watchChargeMax;
+      w.watchRoom = B.watchRoom;
+      match.watchIds = [w.id];
+    } else {
+      match.watchIds = [];
     }
     // Саботажник не может быть единственным «боеспособным» — норм, роли уже выданы.
     match.impostorIds = impostors.map((p) => p.id);
@@ -393,6 +415,7 @@
     const crewAlive = aliveCrew(match);
 
     for (const p of match.players) {
+      tickWatch(match, p, dt);
       if (!p.alive) {
         // Мёртвые живых не трогают, но летают призраками и смотрят.
         if (!p.bot && inputsByPlayer[p.id]) movePlayer(match, p, inputsByPlayer[p.id], dt);
@@ -479,7 +502,7 @@
       if (!w.alive || w === killer || w.isImpostor) continue;
       const dist = Math.hypot(w.body.x - killer.body.x, w.body.y - killer.body.y);
       if (dist > B.impostorVision) continue;
-      if (!ship.hasLineOfSight(w.body.x, w.body.y, killer.body.x, killer.body.y, { step: 18 })) continue;
+      if (!ship.hasLineOfSight(w.body.x, w.body.y, killer.body.x, killer.body.y, { step: 18, closedDoors: doorSet(match) })) continue;
       w.ai.witness = { killerId: killer.id, at: match.time, victimId: best.id };
       w.ai.suspectId = killer.id;
       w.ai.suspectAt = match.time;
@@ -586,6 +609,7 @@
     if (kind === 'lights') match.sabotage.fixed = { lights: false };
     if (kind === 'comms') match.sabotage.fixed = { comms: false };
     p.sabotageReadyAt = match.time + B.sabotageCooldown;
+    p.stats.sabotages = (p.stats.sabotages || 0) + 1;
     pushEvent(match, { type: 'sabotage', kind, byId: p.id });
     return true;
   }
@@ -605,6 +629,7 @@
     match.sabotage.fixed = {};
     match.sabotage.doors = candidates.map((c) => c.d.id);
     p.sabotageReadyAt = match.time + B.sabotageCooldown;
+    p.stats.sabotages = (p.stats.sabotages || 0) + 1;
     pushEvent(match, { type: 'sabotage', kind: 'doors', byId: p.id, doors: match.sabotage.doors.slice() });
     return true;
   }
@@ -724,15 +749,6 @@
     return true;
   }
 
-  function fixComms(match, p) {
-    if (!p || !p.alive || match.state !== STATE.PLAY || match.sabotage.active !== 'comms') return false;
-    const pt = ship.sabotagePoints.comms;
-    if (Math.hypot(pt.x - p.body.x, pt.y - p.body.y) > 70) return false;
-    match.sabotage.fixed.comms = true;
-    clearSabotage(match);
-    return true;
-  }
-
   function fixLights(match, p) {
     if (!p || !p.alive || match.state !== STATE.PLAY || match.sabotage.active !== 'lights') return false;
     const pt = ship.sabotagePoints.lights;
@@ -744,6 +760,89 @@
     return true;
   }
 
+  /**
+   * Починка связи. В отличие от света, инженер НЕ чинит её издалека:
+   * терминал в навигации — единственная точка, куда обязаны дойти.
+   */
+  function fixComms(match, p) {
+    if (!p || !p.alive || match.state !== STATE.PLAY || match.sabotage.active !== 'comms') return false;
+    const pt = ship.sabotagePoints.comms;
+    if (Math.hypot(pt.x - p.body.x, pt.y - p.body.y) > 70) return false;
+    match.sabotage.fixed.comms = true;
+    pushEvent(match, { type: 'commsFixed', playerId: p.id });
+    clearSabotage(match);
+    return true;
+  }
+
+  /* =========================================================
+   *  Сторож: камера наблюдения
+   * ========================================================= */
+
+  function isWatch(p) {
+    return !!(p && p.role === VP.data.ROLE.WATCH && !p.isImpostor);
+  }
+
+  /** Может ли игрок смотреть в камеру прямо сейчас. */
+  function canWatch(p) {
+    if (!isWatch(p) || !p.alive) return false;
+    if (p.watching) return true;
+    return (p.watchCharge || 0) > 0.5;
+  }
+
+  /**
+   * Включает/выключает камеру. Пока камера работает, сторож не выполняет
+   * задания — в этом и цена роли: удобно смотреть, но работа стоит.
+   */
+  function setWatching(match, p, on, roomId) {
+    if (!isWatch(p) || !p.alive || match.state !== STATE.PLAY) return false;
+    if (on) {
+      if ((p.watchCharge || 0) <= 0.5) return false;
+      p.watching = true;
+      const room = roomId && ship.roomById(roomId);
+      if (room) p.watchRoom = room.id;
+      if (!p.watchRoom) p.watchRoom = B.watchRoom;
+      pushEvent(match, { type: 'watchOn', playerId: p.id, room: p.watchRoom });
+      return true;
+    }
+    if (!p.watching) return false;
+    p.watching = false;
+    pushEvent(match, { type: 'watchOff', playerId: p.id });
+    return true;
+  }
+
+  /** Заряд камеры: тратится при наблюдении, возвращается в покое. */
+  function tickWatch(match, p, dt) {
+    if (!isWatch(p)) return;
+    const max = B.watchChargeMax;
+    if (p.watching) {
+      p.watchCharge = Math.max(0, (p.watchCharge || 0) - dt);
+      // Батарея села — камера гаснет сама, без «залипшего» наблюдения.
+      if (p.watchCharge <= 0) {
+        p.watching = false;
+        pushEvent(match, { type: 'watchOff', playerId: p.id, empty: true });
+      }
+    } else {
+      p.watchCharge = Math.min(max, (p.watchCharge || 0) + B.watchRegenPerSec * dt);
+    }
+  }
+
+  /**
+   * Что видно в камеру: живые игроки (кроме самого сторожа) в выбранной
+   * комнате. Импостеры не выделяются — камера не выдаёт роли.
+   */
+  function watchTargets(match, p) {
+    if (!p || !p.watching || !p.watchRoom) return [];
+    const room = ship.roomById(p.watchRoom);
+    if (!room) return [];
+    const out = [];
+    for (const q of match.players) {
+      if (q === p || !q.alive) continue;
+      if ((ship.roomAt(q.body.x, q.body.y) || {}).id !== room.id) continue;
+      out.push({ id: q.id, x: q.body.x, y: q.body.y, impostor: !!q.isImpostor });
+    }
+    return out;
+  }
+
   /* =========================================================
    *  Собрания и голосование
    * ========================================================= */
@@ -753,6 +852,9 @@
     for (const p of match.players) {
       if (p.venting) exitVent(match, p);
     }
+    // Камера на собрании выключается: сторож не должен «смотреть» сквозь
+    // встречу и терять заряд впустую.
+    for (const p of match.players) if (p.watching) { p.watching = false; }
     if (match.sabotage.active === 'lights') clearSabotage(match);
     // Очищаем подозрения ботов для честного голоса.
     for (const p of match.players) {
@@ -853,6 +955,15 @@
     m.votes[voterId] = targetId || 'skip';
     voter.deadVoted = true;
     voter.stats.votes = (voter.stats.votes || 0) + 1;
+    // Улика для рангов: голос «в саботажника» или «в своего». Считаем здесь,
+    // пока роли под рукой, а не после матча по разобранному собранию.
+    if (targetId) {
+      const target = getPlayer(match, targetId);
+      if (target) {
+        if (target.isImpostor) voter.stats.rightVotes = (voter.stats.rightVotes || 0) + 1;
+        else voter.stats.wrongVotes = (voter.stats.wrongVotes || 0) + 1;
+      }
+    }
     if (voter.alive) m.votedCount++;
     pushEvent(match, { type: 'vote', voterId, targetId: targetId || 'skip' });
     return true;
@@ -968,10 +1079,11 @@
       case 'ventPrev': return { ok: ventTravel(match, p, -1) };
       case 'sabotage': return { ok: trySabotage(match, p, act.kind) };
       case 'fixLights': return { ok: fixLights(match, p) };
+      case 'fixComms': return { ok: fixComms(match, p) };
+      case 'watch': return { ok: setWatching(match, p, !!act.on, act.room) };
       case 'o2Open': return { ok: enterO2(match, p, act.pointId) };
       case 'o2Solve': return { ok: solveO2(match, p, act.pointId, act.code) };
       case 'reactorPad': return { ok: setReactorPad(match, p, act.index, act.holding) };
-      case 'fixComms': return { ok: fixComms(match, p) };
       case 'emergency': return { ok: useEmergency(match, p) };
       case 'vote': return { ok: castVote(match, playerId, act.targetId) };
       case 'taskComplete': return { ok: completeTask(match, p, act.uid) };
@@ -982,6 +1094,11 @@
 
   function completeTask(match, p, uid) {
     if (!p || !p.alive) return false;
+    // Сбой связи: терминалы заданий не отвечают. Это и есть цена саботажа —
+    // команда обязана сначала восстановить связь в навигации.
+    if (isCommsDown(match)) return false;
+    // Сторож за камерой не работает руками: иначе роль без цены.
+    if (p.watching) return false;
     // Ядро тоже проверяет дистанцию: сервер дублирует это, но локальная
     // игра и будущие клиенты идут напрямую в action().
     if (match.state !== STATE.PLAY) return false;
@@ -1159,7 +1276,7 @@
           if (p.isImpostor && (ai.ignoredCorpses || []).indexOf(q.id) !== -1) continue;
           const d = Math.hypot(q.corpseX - body.x, q.corpseY - body.y);
           if (d > 320) continue;
-          if (!ship.hasLineOfSight(body.x, body.y, q.corpseX, q.corpseY, { step: 18 })) continue;
+          if (!ship.hasLineOfSight(body.x, body.y, q.corpseX, q.corpseY, { step: 18, closedDoors: doorSet(match) })) continue;
           ai.reportTargetId = q.id;
           break;
         }
@@ -1327,6 +1444,14 @@
   /* --- Экипаж: задания --- */
   function botCrewTask(match, p, dt) {
     const ai = p.ai;
+    // Без связи терминалы заданий молчат: вместо бессмысленного похода к
+    // экрану бот патрулирует, пока кто-то чинит навигацию.
+    if (isCommsDown(match)) {
+      ai.task = null;
+      ai.taskDoneAt = 0;
+      botIdleWalk(match, p, dt);
+      return;
+    }
     let task = ai.task;
     const remaining = p.tasks.filter((t) => !t.done);
     if (!task || task.done) {
@@ -1444,14 +1569,6 @@
     }
   }
 
-  function botFixComms(match, p, dt) {
-    if (match.sabotage.active !== 'comms') { p.ai.mode = 'task'; return; }
-    const pt = ship.sabotagePoints.comms;
-    if (Math.hypot(pt.x - p.body.x, pt.y - p.body.y) > 54) { moveAlong(match, p, pt, 1.1); return; }
-    p.body.moving = false;
-    fixComms(match, p);
-  }
-
   function botFixLights(match, p, dt) {
     const pt = ship.sabotagePoints.lights;
     if (match.sabotage.active !== 'lights') { p.ai.mode = 'task'; return; }
@@ -1460,6 +1577,16 @@
     // Бот «щёлкает реле» со временем.
     if (!p.ai.lightsStarted) p.ai.lightsStarted = match.time;
     if (match.time - p.ai.lightsStarted > 3.2) { fixLights(match, p); p.ai.lightsStarted = 0; p.ai.mode = 'task'; }
+  }
+
+  /** Бот-экипаж идёт к терминалу связи и чинит её (инженер — тоже только там). */
+  function botFixComms(match, p, dt) {
+    const pt = ship.sabotagePoints.comms;
+    if (match.sabotage.active !== 'comms') { p.ai.mode = 'task'; p.ai.commsStarted = 0; return; }
+    if (Math.hypot(pt.x - p.body.x, pt.y - p.body.y) > 55) { moveAlong(match, p, pt, 1.15); return; }
+    p.body.moving = false;
+    if (!p.ai.commsStarted) p.ai.commsStarted = match.time;
+    if (match.time - p.ai.commsStarted > 2.6) { fixComms(match, p); p.ai.commsStarted = 0; p.ai.mode = 'task'; }
   }
 
   /* --- Импостер: охота --- */
@@ -1513,7 +1640,7 @@
         const allies = match.players.filter((q) => {
           if (!q.alive || q.isImpostor || q === c) return false;
           if (Math.hypot(q.body.x - c.body.x, q.body.y - c.body.y) >= 170) return false;
-          return ship.hasLineOfSight(q.body.x, q.body.y, c.body.x, c.body.y, { step: 18 });
+          return ship.hasLineOfSight(q.body.x, q.body.y, c.body.x, c.body.y, { step: 18, closedDoors: doorSet(match) });
         }).length;
         const score = d * 0.6 + allies * 420 + (c.ai.mode === 'task' ? 0 : 200);
         if (score < bestScore) { bestScore = score; best = c; }
@@ -1547,7 +1674,7 @@
     const witnesses = match.players.filter((q) => {
       if (!q.alive || q.isImpostor || q === target) return false;
       if (Math.hypot(q.body.x - p.body.x, q.body.y - p.body.y) >= 190) return false;
-      return ship.hasLineOfSight(q.body.x, q.body.y, p.body.x, p.body.y, { step: 18 });
+      return ship.hasLineOfSight(q.body.x, q.body.y, p.body.x, p.body.y, { step: 18, closedDoors: doorSet(match) });
     });
     if (witnesses.length > 0 && d > B.killDistance) {
       const v = nearestVent(match, p);
@@ -1668,6 +1795,7 @@
     tryKill, tryReport, isLightsOut, isCommsDown, nearestCorpse, canVent, tryMove,
     castVote, useEmergency, startMeeting, resolveVotes, sendMeetingChat,
     setReactorPad, fixLights, fixComms, solveO2, enterO2, isEngineer, repairHoldTime,
+    isWatch, canWatch, setWatching, watchTargets,
     SABOTAGES: VP.data.SABOTAGES,
     setHost, beginRound, serializeFor, eventsSplice, pushEvent, setState, endGame,
     _test: { chooseFakeTask },

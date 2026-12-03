@@ -19,6 +19,7 @@ require(path.join(SRC, 'game', 'data.js'));
 require(path.join(SRC, 'game', 'minigames.js'));
 require(path.join(SRC, 'game', 'match.js'));
 require(path.join(SRC, 'game', 'serialize.js'));
+require(path.join(SRC, 'game', 'rank.js'));
 
 const VP = globalThis.VP;
 const M = VP.match;
@@ -136,6 +137,12 @@ function makeClient(conn, hello) {
     resumeTimer: null,
     audit: { score: 0, history: [] },
     kicked: false,
+    // Прогресс присылает клиент: сервер хранит его только для этого
+    // соединения и не даёт очкам влиять на авторитетную логику матча.
+    xp: 0,
+    games: 0,
+    wins: 0,
+    skin: 'plain',
   };
   return client;
 }
@@ -151,6 +158,12 @@ function sendSession(client) {
     token: client.token,
     roomCode: client.room.code,
     playerId: client.id,
+    // Профиль переживает переподключение: клиент не теряет очки в лобби.
+    name: client.name,
+    colorId: client.colorId,
+    level: VP.rank.levelForXp(client.xp || 0),
+    xp: client.xp || 0,
+    skin: client.skin || 'plain',
   });
 }
 
@@ -392,6 +405,9 @@ function startRoom(room) {
     slot.name = c.name;
     const col = VP.data.COLORS.find((x) => x.id === c.colorId);
     if (col) applyColor(slot, col, match);
+    // Надетый скин приходит от клиента и уже провалидирован в hello.
+    const skin = VP.rank.findSkin(c.skin);
+    slot.hat = skin ? skin.hat : 0;
   });
   // Роли заново, чтобы люди не «попали» в уже посчитанного саботажника случайно дважды.
   // Инвариант: саботажников от 1 до n-1. Без верхней границы комната из
@@ -424,6 +440,16 @@ function startRoom(room) {
     const eng = crewPool[0];
     eng.role = VP.data.ROLE.ENGINEER;
     match.engineerIds = [eng.id];
+  }
+  // Сторож: второй уникальной роли нужен «запас» простых членов экипажа.
+  match.watchIds = [];
+  const watchPool = crewPool.filter((p) => p.role === VP.data.ROLE.CREW);
+  if (crewPool.length >= 4 && watchPool.length >= 2 && !room.settings.noWatch) {
+    const w = watchPool[0];
+    w.role = VP.data.ROLE.WATCH;
+    w.watchCharge = VP.data.BALANCE.watchChargeMax;
+    w.watchRoom = VP.data.BALANCE.watchRoom;
+    match.watchIds = [w.id];
   }
   match.stats.tasksTotal = M.countTasksTotal(match);
   match.humanIds = room.clients.map((c) => c.id);
@@ -648,7 +674,13 @@ function handleEvent(room, match, ev, out) {
       const impostors = match.players.filter((p) => p.isImpostor).map((p) => ({ id: p.id, name: p.name, alive: p.alive }));
       // reveal раньше gameOver: клиент успевает сохранить роли до показа экрана.
       out.push({ type: 'reveal', toAll: true, impostors, players: match.players.map((p) => ({ id: p.id, name: p.name, colorId: p.colorId, role: p.isImpostor ? 'impostor' : 'crew', alive: p.alive })) });
-      out.push({ type: 'gameOver', toAll: true, winner: ev.winner, reason: ev.reason });
+      // Статистика для рангов: клиент считает очки сам, но факты берёт отсюда.
+      const rank = {};
+      for (const p of match.players) {
+        const st = VP.rank.statsFromMatch(match, p.id);
+        if (st) rank[p.id] = st;
+      }
+      out.push({ type: 'gameOver', toAll: true, winner: ev.winner, reason: ev.reason, rank });
       break;
     }
     case 'disconnect':
@@ -694,7 +726,20 @@ function handleMessage(client, msg) {
     case 'hello': {
       if (msg.name) client.name = cleanName(msg.name) || client.name;
       if (msg.colorId && VP.data.COLORS.some((c) => c.id === msg.colorId)) client.colorId = msg.colorId;
-      send(client, { type: 'profile', id: client.id, name: client.name, colorId: client.colorId });
+      // Прогресс валидируем тем же sanitizeProfile, что и локальный профиль:
+      // отрицательные очки и чужой скин от подделанного клиента не пройдут.
+      if (msg.rank && typeof msg.rank === 'object') {
+        const r = VP.rank.sanitizeProfile(Object.assign({}, msg.rank, {
+          name: client.name, colorId: client.colorId,
+        }));
+        client.xp = r.xp; client.games = r.games; client.wins = r.wins; client.skin = r.skin;
+      }
+      send(client, {
+        type: 'profile', id: client.id, name: client.name, colorId: client.colorId,
+        level: VP.rank.levelForXp(client.xp),
+        rankName: VP.rank.rankName(VP.rank.levelForXp(client.xp)),
+        xp: client.xp, games: client.games, wins: client.wins, skin: client.skin,
+      });
       break;
     }
     case 'create': {
@@ -854,6 +899,15 @@ function handleAction(client, msg) {
         break;
       }
       const res = M.action(match, client.id, act);
+      if (!res.ok) rejectAction(client, act, msg);
+      break;
+    }
+    case 'watch': {
+      // Камеру может включать только сторож; комната — существующая.
+      if (!p.alive || !M.isWatch(p)) { rejectAction(client, act, msg); break; }
+      const roomId = typeof act.room === 'string' ? act.room : null;
+      if (act.on && roomId && !VP.ship.roomById(roomId)) { rejectAction(client, act, msg); break; }
+      const res = M.action(match, client.id, { type: 'watch', on: !!act.on, room: roomId });
       if (!res.ok) rejectAction(client, act, msg);
       break;
     }

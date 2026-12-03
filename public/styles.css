@@ -158,6 +158,40 @@ label input { margin-top: 6px; letter-spacing: 0; text-transform: none; color: v
 .color-dot:hover { transform: translateY(-2px); }
 .color-dot.active { border-color: #fff; box-shadow: 0 0 0 3px rgba(255,255,255,0.13); }
 .panel-foot { margin-top: 20px; }
+/* Прогресс игрока: уровень, полоса опыта, надетый скин. */
+.rank-block { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 12px; }
+.rank-head { display: flex; align-items: baseline; gap: 8px; font-family: var(--mono); }
+.rank-level { font-size: 12px; letter-spacing: 0.12em; color: #ffd166; }
+.rank-name { flex: 1; font-size: 10.5px; letter-spacing: 0.18em; color: var(--text-faint); }
+.rank-xp { font-size: 10.5px; color: var(--text-faint); }
+.rank-bar {
+  height: 6px; margin-top: 7px; border-radius: 4px; overflow: hidden;
+  background: rgba(255,255,255,0.07);
+}
+.rank-bar i {
+  display: block; height: 100%; width: 0%;
+  background: linear-gradient(90deg, #5fd6c6, #ffd166);
+  transition: width .3s ease;
+}
+.rank-foot { margin-top: 7px; font-size: 10.5px; color: var(--text-faint); }
+.end-xp {
+  grid-column: 1 / -1; font-family: var(--mono); font-size: 12px;
+  color: #ffd166; letter-spacing: 0.06em; padding: 2px 0 4px;
+}
+.skin-row { display: flex; gap: 7px; flex-wrap: wrap; margin-top: 2px; }
+.skin-dot {
+  width: 34px; height: 34px; border-radius: 9px; position: relative;
+  border: 2px solid transparent; background: rgba(255,255,255,0.05);
+  font-size: 15px; line-height: 1; display: grid; place-items: center;
+  transition: transform .12s, border-color .12s;
+}
+.skin-dot:hover { transform: translateY(-2px); }
+.skin-dot.active { border-color: #fff; box-shadow: 0 0 0 3px rgba(255,255,255,0.13); }
+.skin-dot.locked { opacity: 0.35; cursor: not-allowed; }
+.skin-dot.locked::after {
+  content: attr(data-level); position: absolute; bottom: -1px; right: 0;
+  font-family: var(--mono); font-size: 8px; color: var(--text-faint);
+}
 .hint-line { margin-top: 10px; font-size: 11.5px; color: var(--text-faint); text-align: center; font-family: var(--mono); letter-spacing: 0.04em; }
 
 .online-panel { display: flex; flex-direction: column; }
@@ -278,6 +312,7 @@ label input { margin-top: 6px; letter-spacing: 0; text-transform: none; color: v
 .role-tag.impostor { color: #ffd6dc; border-color: rgba(255,90,110,0.5); background: rgba(255,90,110,0.12); }
 .role-tag.ghost { color: #cfe9ff; border-color: rgba(140,200,255,0.45); background: rgba(140,200,255,0.1); }
 .role-tag.engineer { color: #ffe9b0; border-color: rgba(255,209,102,0.5); background: rgba(255,209,102,0.12); }
+.role-tag.watch { color: #cdefff; border-color: rgba(106,216,255,0.5); background: rgba(106,216,255,0.12); }
 .role-card.engineer .role-name { color: #ffd166; }
 
 /* Подсказка для мёртвого: управление остаётся, но действия недоступны. */
@@ -592,3 +627,25 @@ kbd {
   animation: alarmPulse 0.9s infinite;
 }
 .reactor-hold-panel .ghost { margin-top: 8px; }
+
+/* Камера сторожа: плашка с зарядом и списком тех, кого видно. */
+.watch-panel {
+  position: fixed; top: 96px; right: 18px; width: 210px;
+  padding: 10px 12px; border-radius: 12px; z-index: 24;
+  background: rgba(8, 18, 26, 0.92);
+  border: 1px solid rgba(106, 216, 255, 0.35);
+  box-shadow: 0 0 22px rgba(106, 216, 255, 0.14);
+  font-family: var(--mono);
+}
+.watch-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.watch-kicker { font-size: 9.5px; letter-spacing: 0.16em; color: #6ad8ff; }
+.watch-kicker b { color: #d9f4ff; font-weight: 600; }
+.watch-charge { font-size: 10px; color: var(--text-faint); }
+.watch-bar { height: 4px; margin: 7px 0 8px; border-radius: 3px; background: rgba(255,255,255,0.08); overflow: hidden; }
+.watch-bar i { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, #6ad8ff, #5fd6c6); transition: width .12s linear; }
+.watch-targets { display: flex; flex-wrap: wrap; gap: 5px; }
+.watch-chip {
+  font-size: 9.5px; padding: 2px 7px; border-radius: 6px;
+  background: rgba(106,216,255,0.12); color: #cfe9f6;
+}
+.watch-chip.empty { background: none; color: var(--text-faint); }
