@@ -79,7 +79,14 @@
     addLog('Смена открыта. Док 1 из ' + S.game.levels + '.', 'good');
     fitCanvas();
     syncHud();
-    loop(performance.now());
+    startLoop();
+  }
+
+  function startLoop() {
+    if (S.running) return;
+    S.running = true;
+    S.last = 0;
+    S.raf = requestAnimationFrame(loop);
   }
 
   function addLog(text, kind) {
@@ -111,6 +118,7 @@
     const st = S.game.status;
     if (st === 'docked' || st === 'crashed' || st === 'drifted' || st === 'timeout') {
       OD.advance(S.game);
+      if (S.game.status === 'won') { onLevelEnd(); return; }
       hideBanner();
       syncHud();
       addLog('Док ' + S.game.level + ': зонд на новой орбите.', '');
@@ -454,6 +462,9 @@
     } else if (g.status === 'lost') {
       showBanner('СМЕНА ЗАКРЫТА', g.message, 'lost');
       addLog('Смена закрыта: ' + g.score + ' очков.', 'bad');
+    } else if (g.status === 'won') {
+      showBanner('ВСЕ ДОКИ', g.message, 'won');
+      addLog('Кольцо пройдено: ' + g.score + ' очков.', 'good');
     }
   }
 
