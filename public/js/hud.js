@@ -52,6 +52,7 @@
       this.bindMeeting();
       this.bindLobby();
       this.bindEnd();
+      this.bindReplay();
       this.buildColorRow();
       this.drawMenuStars();
       root.addEventListener('resize', () => this.measure());
@@ -72,7 +73,9 @@
       $('menuScreen').classList.toggle('hidden', name !== 'menu');
       $('lobbyScreen').classList.toggle('hidden', name !== 'lobby');
       $('hud').classList.toggle('hidden', name !== 'game');
-      if (name !== 'game') { this.closeTask(true); $('meetingScreen').classList.add('hidden'); }
+      const rs = $('replayScreen');
+      if (rs) rs.classList.toggle('hidden', name !== 'replay');
+      if (name !== 'game' && name !== 'replay') { this.closeTask(true); $('meetingScreen').classList.add('hidden'); }
       if (name === 'menu') this.drawMenuStars();
     }
 
@@ -1388,6 +1391,57 @@
     bindEnd() {
       $('btnAgain').addEventListener('click', () => { VP.audio.play('click'); this.cb.onAgain && this.cb.onAgain(); });
       $('btnToMenu').addEventListener('click', () => { VP.audio.play('click'); this.cb.onToMenu && this.cb.onToMenu(); });
+      const rep = $('btnReplay');
+      if (rep) rep.addEventListener('click', () => { VP.audio.play('click'); this.cb.onReplay && this.cb.onReplay(); });
+    }
+
+    /* ================= РЕПЛЕЙ ================= */
+    bindReplay() {
+      const click = (id, fn) => { const b = $(id); if (b) b.addEventListener('click', (e) => { VP.audio.play('click'); fn(e); }); };
+      click('btnReplayPlay', () => this.cb.onReplayToggle && this.cb.onReplayToggle());
+      click('btnReplaySpeed', () => this.cb.onReplaySpeed && this.cb.onReplaySpeed());
+      click('btnReplayReveal', () => this.cb.onReplayReveal && this.cb.onReplayReveal());
+      click('btnReplayExit', () => this.cb.onReplayExit && this.cb.onReplayExit());
+      const seek = $('replaySeek');
+      if (seek) {
+        seek.addEventListener('input', () => {
+          this.cb.onReplaySeek && this.cb.onReplaySeek(Number(seek.value) / 1000);
+        });
+      }
+    }
+
+    /** Показывает/прячет кнопку «Смотреть реплей» на экране итогов. */
+    setReplayAvailable(on) {
+      const b = $('btnReplay');
+      if (b) b.classList.toggle('hidden', !on);
+    }
+
+    updateReplay(info) {
+      if (!info) return;
+      const meta = $('replayMeta');
+      if (meta) meta.textContent = info.meta || '';
+      const play = $('btnReplayPlay');
+      if (play) play.textContent = info.playing ? '⏸ ПАУЗА' : '▶ ИГРАТЬ';
+      const sp = $('btnReplaySpeed');
+      if (sp) sp.textContent = 'x' + (info.speed || 1);
+      const rev = $('btnReplayReveal');
+      if (rev) rev.classList.toggle('active', !!info.reveal);
+      const seek = $('replaySeek');
+      if (seek && document.activeElement !== seek) seek.value = String(Math.round((info.pct || 0) * 1000));
+      const now = $('replayNow');
+      if (now) now.textContent = info.now || '0:00';
+      const total = $('replayTotal');
+      if (total) total.textContent = info.total || '0:00';
+      const squad = $('replaySquad');
+      if (squad && info.players) {
+        squad.innerHTML = '';
+        for (const p of info.players) {
+          const dead = !p.alive;
+          const cls = 'replay-chip' + (dead ? ' dead' : '');
+          const chip = el('span', cls, escapeHtml(p.name) + (info.reveal && p.isImpostor ? ' <span class="imp">· импостер</span>' : ''));
+          squad.appendChild(chip);
+        }
+      }
     }
 
     showEnd(info) {

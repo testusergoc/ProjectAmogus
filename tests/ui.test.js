@@ -25,7 +25,7 @@ try {
 
 const FILES = [
   'src/core/util.js', 'src/world/ship.js', 'src/world/nav.js', 'src/game/data.js',
-  'src/game/minigames.js', 'src/game/match.js', 'src/game/serialize.js', 'src/game/rank.js',
+  'src/game/minigames.js', 'src/game/match.js', 'src/game/serialize.js', 'src/game/rank.js', 'src/game/replay.js',
   'public/js/net.js', 'public/js/audio.js', 'public/js/render.js',
   'public/js/hud.js', 'public/js/input.js', 'public/js/main.js',
 ];
@@ -824,4 +824,78 @@ test('клиент: метка роли показывает СТОРОЖ и р�
   assert.ok(!doc.getElementById('roleTag').classList.contains('engineer'), 'не инженер');
   ui.setRoleTag(true);
   assert.strictEqual(doc.getElementById('roleTag').textContent, 'САБОТАЖНИК', 'импостер важнее');
+});
+
+/* ============================================================
+ *  Реплеи: запись локального матча и экран просмотра (issue #103).
+ * ============================================================ */
+
+test('клиент: локальный матч пишется в реплей и сохраняется в localStorage', { skip: !JSDOM && 'jsdom не установлен' }, (t) => {
+  const { window, errors } = bootClient(t);
+  assert.deepStrictEqual(errors, []);
+  const game = window.VP.game;
+  const { match } = startLocalMatch(window);
+  assert.ok(game.state.recorder, 'запись начата вместе с матчем');
+
+  for (let i = 0; i < 40; i++) game.stepFrame(0.05);
+  assert.ok(game.state.recorder.frames.length >= 15, 'кадры накопились: ' + game.state.recorder.frames.length);
+
+  // Заканчиваем матч — запись финализируется и уходит в localStorage.
+  window.VP.match.endGame(match, 'crew', 'tasks');
+  game.showEnd({ winner: 'crew', reason: 'tasks' });
+  assert.strictEqual(game.state.recorder, null, 'запись закрыта');
+  assert.ok(game.state.lastReplay, 'реплей сохранён в памяти');
+  const raw = window.localStorage.getItem('vp_replay');
+  assert.ok(raw, 'реплей в localStorage');
+  const parsed = window.VP.replay.sanitizeReplay(JSON.parse(raw));
+  assert.ok(parsed && parsed.frames.length > 1, 'запись читается обратно');
+});
+
+test('клиент: экран реплея играет запись и показывает управление', { skip: !JSDOM && 'jsdom не установлен' }, (t) => {
+  const { window, errors } = bootClient(t);
+  assert.deepStrictEqual(errors, []);
+  const game = window.VP.game;
+  const doc = window.document;
+  const { match } = startLocalMatch(window);
+  for (let i = 0; i < 60; i++) game.stepFrame(0.05);
+  window.VP.match.endGame(match, 'crew', 'tasks');
+  game.showEnd({ winner: 'crew', reason: 'tasks' });
+
+  const btn = doc.getElementById('btnReplay');
+  assert.ok(!btn.classList.contains('hidden'), 'кнопка реплея видна на итогах');
+  game.openReplay();
+  assert.strictEqual(doc.getElementById('replayScreen').classList.contains('hidden'), false, 'экран открыт');
+  assert.strictEqual(game.state.replay.playing, true, 'проигрывание включено');
+  assert.match(doc.getElementById('replayMeta').textContent, /игроков/, 'метаданные показаны');
+  assert.ok(doc.getElementById('replaySquad').children.length > 0, 'состав в панели');
+
+  // Пауза и ускорение через кнопки.
+  doc.getElementById('btnReplayPlay').click();
+  assert.strictEqual(game.state.replay.playing, false, 'пауза');
+  doc.getElementById('btnReplaySpeed').click();
+  assert.strictEqual(game.state.replay.speed, 2, 'скорость x2');
+  doc.getElementById('btnReplayReveal').click();
+  assert.strictEqual(game.state.replay.reveal, false, 'роли можно скрыть');
+
+  // Перемотка в конец и возврат в итоги.
+  const seek = doc.getElementById('replaySeek');
+  seek.value = '1000';
+  seek.dispatchEvent(new window.Event('input'));
+  const dur = window.VP.replay.duration(game.state.replay.rec);
+  assert.ok(Math.abs(game.state.replay.t - dur) < 0.001, 'перемотка в конец');
+  game.closeReplay();
+  assert.strictEqual(doc.getElementById('replayScreen').classList.contains('hidden'), true, 'экран закрыт');
+  assert.strictEqual(doc.getElementById('endScreen').classList.contains('hidden'), false, 'вернулись к итогам');
+});
+
+test('клиент: битый реплей в localStorage не открывает экран', { skip: !JSDOM && 'jsdom не установлен' }, (t) => {
+  const { window, errors } = bootClient(t);
+  assert.deepStrictEqual(errors, []);
+  const game = window.VP.game;
+  window.localStorage.setItem('vp_replay', '{"v":1,"players":[],"frames":[]}');
+  assert.strictEqual(game.loadReplay(), null, 'пустой реплей отклонён');
+  window.localStorage.setItem('vp_replay', 'не json');
+  assert.strictEqual(game.loadReplay(), null, 'битый JSON отклонён');
+  game.openReplay();
+  assert.strictEqual(game.state.replay, null, 'экран не открылся');
 });
