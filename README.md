@@ -99,7 +99,11 @@ src/game/replay.js        запись и проигрывание матча (�
 public/                   клиент: Canvas-рендер, HUD, звук, ввод, сеть
 server/                   HTTP + свой WebSocket + комнаты
 tools/forge*/             ИИ-агенты: панель, CLI, песочница, провайдеры
+<<<<<<< HEAD
+tests/                    296 тестов на node:test
+=======
 tests/                    283 теста на node:test
+>>>>>>> origin/main
 .github/workflows/ci.yml  синтаксис + тесты + smoke-тест фабрики
 ```
 

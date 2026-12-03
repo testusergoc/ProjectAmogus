@@ -24,7 +24,7 @@ try {
 }
 
 const FILES = [
-  'src/core/util.js', 'src/world/ship.js', 'src/world/nav.js', 'src/game/data.js',
+  'src/core/util.js', 'src/world/ship.js', 'src/world/nav.js', 'src/world/guide.js', 'src/game/data.js',
   'src/game/minigames.js', 'src/game/match.js', 'src/game/serialize.js', 'src/game/rank.js', 'src/game/replay.js',
   'public/js/net.js', 'public/js/audio.js', 'public/js/render.js',
   'public/js/hud.js', 'public/js/input.js', 'public/js/main.js',
@@ -898,4 +898,49 @@ test('клиент: битый реплей в localStorage не открыва�
   assert.strictEqual(game.loadReplay(), null, 'битый JSON отклонён');
   game.openReplay();
   assert.strictEqual(game.state.replay, null, 'экран не открылся');
+});
+
+test('клиент: подсказка курса показывает расстояние и поворачивает стрелку', { skip: !JSDOM && 'jsdom не установлен' }, (t) => {
+  const { window, errors } = bootClient(t);
+  assert.deepStrictEqual(errors, []);
+  const ui = window.VP.game.ui;
+  const doc = window.document;
+  const guide = {
+    route: [{ x: 500, y: 380 }, { x: 700, y: 380 }],
+    length: 420,
+    task: { uid: 't1', name: 'Починить проводку в оранжерее' },
+  };
+  const view = { state: 'play', me: { x: 335, y: 380, alive: true }, sabotage: { commsDown: false } };
+  ui.updateGuide(guide, view);
+
+  const card = doc.getElementById('guideCard');
+  assert.ok(card, 'карточка курса есть в разметке');
+  assert.strictEqual(card.classList.contains('hidden'), false, 'подсказка видна');
+  assert.match(doc.getElementById('guideText').textContent, /^\d+\sм$/, 'показывает метры');
+  const transform = doc.getElementById('guideArrow').style.transform;
+  assert.match(transform, /rotate\(-?[\d.]+deg\)/, 'стрелка повёрнута');
+  assert.match(card.title, /Поднять|Подтвердить|Откалибровать|Починить|Проложить|Считать|Диагностика|Проверить|Загрузить|Калибровка|Заменить|Сбросить|Охладить|Смазать|Прочистить|Продезинфицировать|Отстрелить|Навести|Заправить|Командн/,
+    'в подсказке название задания');
+});
+
+test('клиент: подсказка скрывается на собрании, у мёртвого и без связи', { skip: !JSDOM && 'jsdom не установлен' }, (t) => {
+  const { window } = bootClient(t);
+  const ui = window.VP.game.ui;
+  const doc = window.document;
+  const guide = { route: [{ x: 500, y: 380 }], length: 300, task: { name: 'Заменить предохранители' } };
+  // В снапшоте сервера потеря связи приходит в sabotage.commsDown,
+  // в локальном виде — на верхнем уровне view.commsDown. Оба пути скрывают курс.
+  ui.updateGuide(guide, { state: 'play', me: { x: 335, y: 380, alive: true }, commsDown: true, sabotage: { commsDown: true } });
+  assert.strictEqual(doc.getElementById('guideCard').classList.contains('hidden'), true, 'связь потеряна — скрыто');
+  ui.updateGuide(guide, { state: 'play', me: { x: 335, y: 380, alive: true }, commsDown: true, sabotage: {} });
+  assert.strictEqual(doc.getElementById('guideCard').classList.contains('hidden'), true, 'локальный вид тоже скрывает');
+
+  ui.updateGuide(guide, { state: 'play', me: { x: 335, y: 380, alive: false }, sabotage: { commsDown: false } });
+  assert.strictEqual(doc.getElementById('guideCard').classList.contains('hidden'), true, 'мёртвому не подсказываем');
+
+  ui.updateGuide(guide, { state: 'meeting', me: { x: 335, y: 380, alive: true }, sabotage: { commsDown: false } });
+  assert.strictEqual(doc.getElementById('guideCard').classList.contains('hidden'), true, 'на собрании скрыто');
+
+  ui.updateGuide(guide, { state: 'play', me: { x: 335, y: 380, alive: true }, sabotage: { commsDown: false } });
+  assert.strictEqual(doc.getElementById('guideCard').classList.contains('hidden'), false, 'в игре снова видно');
 });
