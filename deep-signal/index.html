@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DEEP SIGNAL // ECHO-9</title>
+  <link rel="stylesheet" href="style.css?v=2">
+</head>
+<body>
+  <div class="noise" aria-hidden="true"></div>
+  <div class="scanlines" aria-hidden="true"></div>
+
+  <div class="boot" id="boot">
+    <div class="boot-frame">
+      <div class="boot-meta"><span>СЛУЖБА ДАЛЬНЕЙ СВЯЗИ</span><span>ТЕРМИНАЛ 04</span></div>
+      <p class="boot-kicker">ВХОДЯЩИЙ ПАКЕТ / 09.44.17</p>
+      <h2>СИГНАЛ<br><em>ИЗ ГЛУБИНЫ</em></h2>
+      <p class="boot-copy">Пост «Эхо-9» принимает последний пакет. Настройте несущую, поднимите усиление и захватите цель, пока она не ушла в шум.</p>
+      <div class="boot-log" aria-hidden="true">
+        <span style="--d:0s">[ OK ] антенна 7 · калибровка</span>
+        <span style="--d:.12s">[ OK ] спектр 0—100 · шкала</span>
+        <span style="--d:.24s">[ !! ] в канале 7 неопознанных контактов</span>
+        <span style="--d:.36s">[ .. ] ожидание оператора</span>
+      </div>
+      <button class="primary" id="startBtn"><span>ОТКРЫТЬ СМЕНУ</span><b>→</b></button>
+      <div class="boot-foot"><span>WASD / СТРЕЛКИ</span><span>SPACE — ЗАХВАТ</span><span>R — СБРОС</span></div>
+    </div>
+  </div>
+
+  <main class="shell" id="shell" aria-hidden="true">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-sigil">◈</span>
+        <div>
+          <h1>SIGNAL<span>//</span>9</h1>
+          <p>ГЛУБОКОВОДНЫЙ ПОСТ СВЯЗИ · СЕКТОР ЭХО</p>
+        </div>
+      </div>
+      <div class="telemetry">
+        <span class="clock" id="clock">00:00:00</span>
+        <span class="live"><i></i><span id="statusText">КАНАЛ ОТКРЫТ</span></span>
+      </div>
+    </header>
+
+    <section class="workspace">
+      <section class="panel radar-panel">
+        <div class="panel-head"><span>01 / ПЕЛЕНГ</span><span id="roundLabel">СМЕНА 1 / 5</span></div>
+        <div class="radar-wrap">
+          <canvas id="radar" width="960" height="460" aria-label="Спектр сигналов и шкала частот"></canvas>
+          <div class="radar-note"><span>НЕСУЩАЯ</span><b id="freqBig">00.0</b><span>МГЦ</span></div>
+        </div>
+        <div class="radar-foot">
+          <span>0</span><span>25</span><span>50</span><span>75</span><span>100</span>
+        </div>
+      </section>
+
+      <aside class="panel side-panel">
+        <div class="panel-head"><span>02 / ЗАДАНИЕ</span><span id="shapeGlyph">▮▮▮</span></div>
+        <div class="objective">
+          <div class="obj-main">
+            <span class="obj-label">ФОРМА СИГНАЛА</span>
+            <strong id="targetShape">ИМПУЛЬС</strong>
+          </div>
+          <div class="obj-grid">
+            <div><span>ПЕЛЕНГ</span><b id="targetBand">00—00</b></div>
+            <div><span>ДОПУСК</span><b id="targetTol">±5</b></div>
+          </div>
+        </div>
+
+        <div class="scope-wrap">
+          <canvas id="scope" width="520" height="190" aria-label="Осциллограма текущего сигнала"></canvas>
+          <span class="scope-label">ЖИВОЙ СИГНАЛ</span>
+        </div>
+
+        <div class="meters">
+          <div class="meter"><span>УСИЛЕНИЕ</span><div class="meter-track"><i id="gainFill"></i></div><b id="gainVal">55</b></div>
+          <div class="meter"><span>КАЧЕСТВО</span><div class="meter-track quality"><i id="qualityFill"></i></div><b id="qualityVal">0</b></div>
+        </div>
+
+        <div class="controls">
+          <button class="ctl" data-act="tuneDown" aria-label="Уменьшить частоту">◀</button>
+          <button class="ctl" data-act="tuneUp" aria-label="Увеличить частоту">▷</button>
+          <button class="ctl" data-act="gainDown" aria-label="Уменьшить усиление">−</button>
+          <button class="ctl" data-act="gainUp" aria-label="Увеличить усиление">+</button>
+        </div>
+        <button class="lock" id="lockBtn"><span id="lockLabel">ЗАХВАТИТЬ</span><b>SPACE</b></button>
+        <div class="log" id="log" aria-live="polite"></div>
+      </aside>
+    </section>
+
+    <footer class="statusbar">
+      <div class="stat"><span>ОЧКИ</span><b id="scoreVal">0000</b></div>
+      <div class="stat"><span>ЖИЗНИ</span><b id="livesVal">● ● ●</b></div>
+      <div class="stat"><span>СЕРИЯ</span><b id="comboVal">x0</b></div>
+      <div class="stat"><span>РЕКОРД</span><b id="bestVal">0000</b></div>
+      <div class="hint"><span>← →</span> част | <span>↑ ↓</span> усиление | <span>SPACE</span> захват</div>
+    </footer>
+  </main>
+
+  <div class="overlay" id="overlay" hidden>
+    <div class="result">
+      <p class="result-kicker">ОТЧЁТ СМЕНЫ / ECHO-9</p>
+      <h2 id="resultTitle">СМЕНА ЗАКРЫТА</h2>
+      <p id="resultText"></p>
+      <div class="result-stats">
+        <div><span>ОЧКИ</span><b id="resultScore">0</b></div>
+        <div><span>ЛУЧШАЯ СЕРИЯ</span><b id="resultCombo">0</b></div>
+        <div><span>РЕКОРД</span><b id="resultBest">0</b></div>
+      </div>
+      <button class="primary" id="againBtn"><span>НОВАЯ СМЕНА</span><b>↺</b></button>
+    </div>
+  </div>
+
+  <script src="core.js?v=2"></script>
+  <script src="game.js?v=2"></script>
+</body>
+</html>

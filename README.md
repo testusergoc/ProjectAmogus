@@ -1,11 +1,12 @@
 # ProjectAmogus
 
-Два проекта в одном репозитории:
+Три проекта в одном репозитории:
 
 | Проект | Что это | Запуск |
 |---|---|---|
 | **VOID PROTOCOL** | Социальная игра на выживание в духе Among Us + фабрика ИИ-агентов, которые пишут её код | `node server/index.js` → :8080 |
 | **AMOGUS: Cosmic Protocol** | Аркадный космический шутер от Qwen-бота (отдельный, самостоятельный) | открыть `index.html` |
+| **DEEP SIGNAL // ECHO-9** | Одиночная игра о настройке сигналов на глубоководном посту: радар, осциллограф, шум и пять смен | `/deep-signal/` после `node server/index.js` или открыть `deep-signal/index.html` |
 
 ---
 
@@ -93,7 +94,7 @@ src/game/serialize.js     снапшоты для сети
 public/                   клиент: Canvas-рендер, HUD, звук, ввод, сеть
 server/                   HTTP + свой WebSocket + комнаты
 tools/forge*/             ИИ-агенты: панель, CLI, песочница, провайдеры
-tests/                    175 тестов на node:test
+tests/                    186 тестов на node:test
 .github/workflows/ci.yml  синтаксис + тесты + smoke-тест фабрики
 ```
 
